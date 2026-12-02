@@ -780,8 +780,10 @@
     };
   }
 
+  // Solo las alumnas Activas generan y ven moratorio (CEO, 02/dic/2026):
+  // baja temporal, baja definitiva y curso finalizado no.
   function shouldShowLateFeeNotice(statusInfo) {
-    return statusInfo && statusInfo.key !== "unavailable";
+    return Boolean(statusInfo && statusInfo.key === "active");
   }
 
   function formatLateFeeSummaryDetail(lateFeeSummary) {
@@ -1557,6 +1559,9 @@
   }
 
   function getStudentLateFeeSummary(student, details) {
+    if (getStudentStatusInfo(student).key !== "active") {
+      return { hasLateFee: false, totalAmount: 0, maxDays: 0, overdueConcepts: [] };
+    }
     var plan = getMergedPaymentPlanRecord((details && details.payments) || []);
     var sessions = getStudentAttendanceReferenceSessions(student);
     var overdueConcepts = [];

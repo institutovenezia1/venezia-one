@@ -4087,6 +4087,34 @@ td select {
   width: 100%;
 }
 
+/* Pagos > Atrasados (02/dic/2026): tabla compacta, sin el ancho mínimo de
+   1680px de la tabla general de pagos. */
+.payments-overdue-table-wrapper table {
+  min-width: 860px;
+  width: 100%;
+  table-layout: fixed;
+}
+
+.payments-overdue-table-wrapper th {
+  white-space: normal;
+}
+
+.payments-overdue-table-wrapper th:nth-child(1) { width: 21%; }
+.payments-overdue-table-wrapper th:nth-child(2) { width: 22%; }
+.payments-overdue-table-wrapper th:nth-child(3) { width: 14%; }
+.payments-overdue-table-wrapper th:nth-child(4) { width: 12%; }
+.payments-overdue-table-wrapper th:nth-child(5) { width: 9%; }
+.payments-overdue-table-wrapper th:nth-child(6) { width: 9%; }
+.payments-overdue-table-wrapper th:nth-child(7) { width: 13%; }
+
+.payments-overdue-table-wrapper td:first-child {
+  min-width: 0;
+}
+
+.payments-overdue-table-wrapper td {
+  white-space: normal;
+}
+
 .payments-continuity-table-wrapper table {
   min-width: 720px;
   table-layout: fixed;

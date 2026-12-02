@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="style.css?v=20261119-beca-cupo" />
+    <link rel="stylesheet" href="style.css?v=20261202-atrasados" />
     <link rel="stylesheet" href="web-venezia.css?v=20261009-tono-editorial" />
   </head>
   <body>
@@ -1566,6 +1566,38 @@
             </div>
           </section>
 
+          <section class="panel table-panel payments-panel" id="paymentsOverduePanel">
+            <div class="payments-panel-header">
+              <div class="section-heading">
+                <p class="eyebrow">Seguimiento de cobro</p>
+                <h3>Atrasados</h3>
+                <p class="module-helper-copy">Alumnas activas con un pago vencido sin cubrir, con sus días de atraso y moratorio a hoy.</p>
+                <p id="paymentsOverdueSubtitle" class="module-helper-copy"></p>
+              </div>
+            </div>
+
+            <div class="table-wrapper payments-table-wrapper payments-overdue-table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Alumna</th>
+                    <th>Curso y horario</th>
+                    <th>Concepto</th>
+                    <th>Vencía</th>
+                    <th>Atraso</th>
+                    <th>Moratorio</th>
+                    <th>Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="paymentsOverdueTableBody"></tbody>
+              </table>
+            </div>
+
+            <p id="paymentsOverdueEmptyState" class="empty-state">
+              Ninguna alumna activa tiene pagos atrasados. 🎉
+            </p>
+          </section>
+
           <section class="panel table-panel payments-panel">
             <div class="payments-panel-header">
               <div class="section-heading">
@@ -1630,8 +1662,8 @@
             <div class="payments-panel-header">
               <div class="section-heading">
                 <p class="eyebrow">Auditoría de pagos</p>
-                <h3>Pagos vencidos por revisar</h3>
-                <p class="module-helper-copy">Mensualidades o conceptos que requieren validación antes de registrar ingresos.</p>
+                <h3>Pagos por completar</h3>
+                <p class="module-helper-copy">Pagos ya cobrados a los que les falta un dato o no cuadran con Finanzas. No son deudas: solo hay que corregir el registro.</p>
               </div>
             </div>
 
@@ -1656,7 +1688,7 @@
             </div>
 
             <p id="paymentsReviewEmptyState" class="empty-state">
-              No hay pagos vencidos o incompletos por revisar.
+              Todos los pagos cobrados tienen sus datos completos.
             </p>
           </section>
 
@@ -3987,6 +4019,6 @@
     <script src="supabase.js?v=20260324c"></script>
     <script src="dataService.js?v=20261119-documentos-2027"></script>
     <script src="docente-portal-content.js?v=20261111-portal-docente-orden-grupos-lema"></script>
-    <script src="app.js?v=20261202-moratorio-50"></script>
+    <script src="app.js?v=20261202-atrasados"></script>
   </body>
 </html>

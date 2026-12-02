@@ -666,6 +666,9 @@ const paymentsFollowingWeekendTableBody = document.getElementById("paymentsFollo
 const paymentsFollowingWeekendEmptyState = document.getElementById("paymentsFollowingWeekendEmptyState");
 const paymentsReviewTableBody = document.getElementById("paymentsReviewTableBody");
 const paymentsReviewEmptyState = document.getElementById("paymentsReviewEmptyState");
+const paymentsOverdueTableBody = document.getElementById("paymentsOverdueTableBody");
+const paymentsOverdueSubtitle = document.getElementById("paymentsOverdueSubtitle");
+const paymentsOverdueEmptyState = document.getElementById("paymentsOverdueEmptyState");
 const paymentsContinuityTableBody = document.getElementById("paymentsContinuityTableBody");
 const paymentsContinuityEmptyState = document.getElementById("paymentsContinuityEmptyState");
 const paymentsArchivedTableBody = document.getElementById("paymentsArchivedTableBody");
@@ -14384,6 +14387,11 @@ function getStudentLateFeeSummary(
   conceptDetailsByKey = new Map(),
   now = new Date()
 ) {
+  // Solo las alumnas Activas generan moratorio (CEO, 02/dic/2026): baja
+  // temporal, baja definitiva, curso finalizado o eliminada no acumulan nada.
+  if (!isStudentActiveForPaymentReview(student)) {
+    return { hasLateFee: false, totalAmount: 0, maxDays: 0, overdueConcepts: [] };
+  }
   // Recorre los mismos conceptos/fechas de referencia de Pagos (STUDENT_PAYMENT_REFERENCE_RULES)
   // y marca como atrasado cualquiera que siga "Pendiente" después de su corte
   // de mediodía (ver getLateFeeDaysForDueDate). Si una alumna tiene más de un
@@ -15341,6 +15349,7 @@ function getPaymentsReviewEntries({
   studentsList = getCanonicalStudentsForPayments(getActiveStudents()),
   payments = paymentRecords,
   anchorDate = getCurrentMexicoDateValue(),
+  includeOverdue = false,
 } = {}) {
   const activeReviewStudentsList = studentsList.filter(isStudentActiveForPaymentReview);
   const studentsByPaymentAliasId = new Map();
@@ -15350,7 +15359,12 @@ function getPaymentsReviewEntries({
     });
   });
   const canonicalStudentIds = new Set(activeReviewStudentsList.map((student) => student.id));
-  const overdueEntries = activeReviewStudentsList.flatMap((student) => buildOverduePaymentReviewEntries(student, anchorDate));
+  // Los vencidos sin pagar ya no van aquí: viven en "Atrasados" (ver
+  // getPaymentsOverdueEntries). Esta tabla es solo "Pagos por completar":
+  // pagos YA cobrados a los que les falta un dato o no cuadran con Finanzas.
+  const overdueEntries = includeOverdue
+    ? activeReviewStudentsList.flatMap((student) => buildOverduePaymentReviewEntries(student, anchorDate))
+    : [];
   const incompleteEntries = payments
     .filter((record) => {
       const aliasIds = getPaymentStudentAliasIds(record.studentId);
@@ -15373,6 +15387,96 @@ function getPaymentsReviewEntries({
 
     return String(__veneziaGet(left.student, "nombre") || "").localeCompare(String(__veneziaGet(right.student, "nombre") || ""), "es-MX");
   });
+}
+
+// "Atrasados" (CEO, 02/dic/2026): solo alumnas Activas de la sucursal con un
+// concepto vencido sin pagar. Usa exactamente el mismo cálculo que el
+// moratorio (getStudentPaymentLateFeeSummary), así lo que ves aquí es lo que
+// la alumna ve en Mi Venezia.
+function getPaymentsOverdueEntries(studentsList = getCanonicalStudentsForPayments(getActiveStudents())) {
+  return studentsList
+    .filter((student) => isStudentActiveForPaymentReview(student) && matchesCurrentBranch(student.sucursal))
+    .flatMap((student) => {
+      const summary = getStudentPaymentLateFeeSummary(student);
+      if (!summary.hasLateFee) {
+        return [];
+      }
+      const paymentRecord = getReconciledPersistentPaymentRecord(student.id);
+      const rules = getPaymentReviewConceptRules(student);
+      return summary.overdueConcepts.map((item) => {
+        const rule = rules.find((candidate) => candidate.field === item.field);
+        const monthMatch = String(item.field).match(/^mensualidad(\d+)$/);
+        const certificateMatch = String(item.field).match(/^certificadoP(\d+)$/);
+        const friendlyConcept = monthMatch
+          ? `Mensualidad ${monthMatch[1]}`
+          : certificateMatch
+            ? `Certificado C${certificateMatch[1]}`
+            : (rule ? getPaymentReviewConceptLabel(rule) : item.label);
+        return {
+          student,
+          field: item.field,
+          concept: friendlyConcept,
+          dueDate: item.dueDate,
+          days: item.days,
+          amount: item.amount,
+          laterMarked: rule ? hasLaterMarkedPaymentConcept(rule, rules, paymentRecord) : false,
+        };
+      });
+    })
+    .sort((left, right) =>
+      right.days - left.days ||
+      String(__veneziaGet(left.student, "nombre") || "").localeCompare(String(__veneziaGet(right.student, "nombre") || ""), "es-MX")
+    );
+}
+
+function renderPaymentsOverduePanel() {
+  if (!paymentsOverdueTableBody) {
+    return;
+  }
+  const entries = getPaymentsOverdueEntries();
+  const studentIds = new Set(entries.map((entry) => __veneziaGet(entry.student, "id")));
+  const totalAmount = entries.reduce((sum, entry) => sum + entry.amount, 0);
+
+  paymentsOverdueTableBody.innerHTML = entries
+    .map((entry) => {
+      const student = entry.student;
+      const horario = [__veneziaGet(student, "diaClases"), getStudentScheduleOnDate(student, entry.dueDate)].filter(Boolean).join(" · ");
+      return `
+        <tr>
+          <td class="payments-student-name-cell"><strong>${escapeHtml(__veneziaGet(student, "nombre") || "-")}</strong></td>
+          <td>
+            <div>${escapeHtml(__veneziaGet(student, "curso") || "-")}</div>
+            <small class="payments-amount-detail">${escapeHtml(horario || "-")}</small>
+          </td>
+          <td>
+            <div>${escapeHtml(entry.concept || "-")}</div>
+            ${entry.laterMarked ? '<small class="payments-amount-detail">Tiene un pago posterior marcado: revisa si este ya se cobró.</small>' : ""}
+          </td>
+          <td class="payments-date-cell">${escapeHtml(formatDisplayDate(entry.dueDate) || entry.dueDate || "-")}</td>
+          <td>${escapeHtml(`${entry.days} día${entry.days === 1 ? "" : "s"}`)}</td>
+          <td class="payments-late-fee-cell"><strong>${escapeHtml(formatCurrency(entry.amount))}</strong></td>
+          <td>
+            <button
+              class="table-action secondary-btn"
+              type="button"
+              data-action="focus-review-payment"
+              data-student-id="${escapeHtml(__veneziaGet(student, "id") || "")}"
+              data-payment-field="paymentRealDate"
+            >Registrar pago</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  if (paymentsOverdueSubtitle) {
+    paymentsOverdueSubtitle.textContent = entries.length
+      ? `${studentIds.size} alumna${studentIds.size === 1 ? "" : "s"} · ${formatCurrency(totalAmount)} de moratorio acumulado`
+      : "";
+  }
+  if (paymentsOverdueEmptyState) {
+    paymentsOverdueEmptyState.hidden = entries.length > 0;
+  }
 }
 
 function renderPaymentReviewRiskBadge(risk) {
@@ -15665,6 +15769,7 @@ function renderPaymentsLifecyclePanels() {
     paymentsFollowingWeekendEmptyState.hidden = followingWeekendEntries.length > 0;
   }
 
+  renderPaymentsOverduePanel();
   renderPaymentsReviewPanel();
 
   if (paymentsContinuityTableBody) {
@@ -22259,6 +22364,15 @@ paymentsTableBody.addEventListener("click", async (event) => {
     await deletePaymentForStudent(actionButton.dataset.id);
   }
 });
+
+if (paymentsOverdueTableBody) {
+  paymentsOverdueTableBody.addEventListener("click", (event) => {
+    const actionButton = event.target.closest("[data-action='focus-review-payment']");
+    if (actionButton) {
+      focusPaymentReviewStudent(actionButton.dataset.studentId || "", actionButton.dataset.paymentField || "");
+    }
+  });
+}
 
 if (paymentsReviewTableBody) {
   paymentsReviewTableBody.addEventListener("click", async (event) => {
