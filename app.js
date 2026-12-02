@@ -99,7 +99,9 @@ const MI_VENEZIA_V2_PATH = "/mi-venezia-v2.html";
 const INTERNAL_SESSION_KEY = "venezia-one-v2-internal-session";
 const INTERNAL_USER_PERMISSIONS_STORAGE_KEY = "venezia-one-v2-internal-user-permissions";
 const dataService = window.VeneziaDataService;
-const REGLAMENTO_PDF_PATH = "/images/reglamentooficial-venezia.pdf";
+// Mismo Reglamento Oficial 2027 que Mi Venezia V2 (antes apuntaba al
+// reglamento viejo con recargo de $100). CEO, 02/dic/2026.
+const REGLAMENTO_PDF_PATH = "/images/mi-venezia-v2/REGLAMENTO_OFICIAL_2027.pdf?v=20261202-recargo";
 const CONTRATO_ALUMNO_PDF_PATH = "/images/CONTRATO-ALUMNO.pdf";
 
 const INCOME_CATEGORIES = [
@@ -356,7 +358,14 @@ const STUDENT_PAYMENT_REFERENCE_RULES = [
 // cada día completo adicional que siga sin pagarse. No hay botón ni proceso
 // en segundo plano: se calcula al vuelo cada vez que se abre Pagos, el
 // expediente o Mi Venezia (ver getStudentLateFeeSummary más abajo).
-const LATE_FEE_DAILY_AMOUNT = 100;
+// Moratorio (CEO, 02/dic/2026): $50 por cada día de atraso, SIN tope: se
+// sigue acumulando hasta que se cubra el pago (10 días = $500, 11 = $550,
+// 30 = $1,500). No aplica a la inscripción; sí a mensualidades y C1/C2. El corte
+// ya no es fijo a mediodía: empieza a correr cuando TERMINA la clase de la
+// alumna el día de pago (sábado 9am a 1pm -> desde la 1:00 pm; grupo martes
+// y miércoles -> desde que termina la clase del martes). Si no se puede leer
+// su horario, se usa el mediodía como antes.
+const LATE_FEE_DAILY_AMOUNT = 50;
 const LATE_FEE_GRACE_CUTOFF_HOUR = 12;
 
 const ATTENDANCE_PRIORITY_PAYMENT_REFERENCE_FIELDS = new Set([
@@ -4339,7 +4348,52 @@ function getCurrentMexicoDateTimeParts(date = new Date()) {
   };
 }
 
-function getLateFeeDaysForDueDate(dueDateValue, now = new Date()) {
+// "9am a 1pm" -> 13*60, "9am a 11am" -> 11*60, "12pm a 3pm" -> 15*60.
+// Toma la hora FINAL del horario. Devuelve null si no se puede leer.
+function getClassEndMinutesFromSchedule(horario) {
+  const parts = String(horario || "").split(/\s+a\s+|\s*-\s*|\s+al?\s+/i);
+  const endText = parts.length > 1 ? parts[parts.length - 1] : "";
+  const match = endText.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.\s*m\.|p\.\s*m\.)?/i);
+  if (!match) {
+    return null;
+  }
+  let hours = Number(match[1]) % 12;
+  const minutes = Number(match[2] || 0);
+  const meridiem = String(match[3] || "").toLowerCase().replace(/[^ap]/g, "");
+  if (meridiem === "p" || (!meridiem && hours >= 1 && hours <= 8)) {
+    hours += 12;
+  }
+  return hours * 60 + minutes;
+}
+
+// Horario que tenía la alumna en una fecha dada (respeta "Cambio de grupo":
+// antes del cambio vale el horario anterior, después el nuevo).
+function getStudentScheduleOnDate(student, dateValue) {
+  const changes = getStudentGroupChanges(student);
+  if (!changes.length || !dateValue) {
+    return __veneziaGet(student, "horario") || "";
+  }
+  let schedule = changes[0].previousSchedule;
+  changes.forEach((change) => {
+    if (change.startDate && dateValue >= change.startDate) {
+      schedule = change.schedule;
+    }
+  });
+  return schedule || __veneziaGet(student, "horario") || "";
+}
+
+// Minuto del día en que empieza a correr el moratorio para esa alumna en
+// esa fecha de pago: cuando termina su clase.
+function getLateFeeCutoffMinutes(student, dueDateValue) {
+  const endMinutes = student ? getClassEndMinutesFromSchedule(getStudentScheduleOnDate(student, dueDateValue)) : null;
+  return endMinutes === null ? LATE_FEE_GRACE_CUTOFF_HOUR * 60 : endMinutes;
+}
+
+function getLateFeeAmountForDays(days) {
+  return Math.max(0, days) * LATE_FEE_DAILY_AMOUNT;
+}
+
+function getLateFeeDaysForDueDate(dueDateValue, now = new Date(), cutoffMinutes = LATE_FEE_GRACE_CUTOFF_HOUR * 60) {
   // "Moratorio": corte a las 12:00pm (hora CDMX) del día de vencimiento. En
   // cuanto se cruza ese corte sin que el pago se refleje, ya cuenta como 1
   // día de atraso ($100); cada 24hrs completas después del corte suma otro
@@ -4348,7 +4402,11 @@ function getLateFeeDaysForDueDate(dueDateValue, now = new Date()) {
   if (!dueDateValue) {
     return 0;
   }
-  const cutoff = new Date(`${dueDateValue}T${String(LATE_FEE_GRACE_CUTOFF_HOUR).padStart(2, "0")}:00:00`);
+  const cutoffHour = Math.floor(cutoffMinutes / 60);
+  const cutoffMinute = cutoffMinutes % 60;
+  const cutoff = new Date(
+    `${dueDateValue}T${String(cutoffHour).padStart(2, "0")}:${String(cutoffMinute).padStart(2, "0")}:00`
+  );
   if (Number.isNaN(cutoff.getTime())) {
     return 0;
   }
@@ -4363,8 +4421,8 @@ function getLateFeeDaysForDueDate(dueDateValue, now = new Date()) {
   return diffDays + 1;
 }
 
-function getLateFeeAmountForDueDate(dueDateValue, now = new Date()) {
-  return getLateFeeDaysForDueDate(dueDateValue, now) * LATE_FEE_DAILY_AMOUNT;
+function getLateFeeAmountForDueDate(dueDateValue, now = new Date(), cutoffMinutes) {
+  return getLateFeeAmountForDays(getLateFeeDaysForDueDate(dueDateValue, now, cutoffMinutes));
 }
 
 function getProspectDate(prospect) {
@@ -14344,7 +14402,7 @@ function getStudentLateFeeSummary(
         return null;
       }
       const dueDate = __veneziaGet(sessions[rule.sessionIndex], "date") || "";
-      const days = getLateFeeDaysForDueDate(dueDate, now);
+      const days = getLateFeeDaysForDueDate(dueDate, now, getLateFeeCutoffMinutes(student, dueDate));
       if (days <= 0) {
         return null;
       }
@@ -14353,7 +14411,7 @@ function getStudentLateFeeSummary(
         label: rule.label,
         dueDate,
         days,
-        amount: days * LATE_FEE_DAILY_AMOUNT,
+        amount: getLateFeeAmountForDays(days),
       };
     })
     .filter(Boolean);

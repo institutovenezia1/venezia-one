@@ -48,8 +48,12 @@
   // app.js/Pagos): $100 por cada día de atraso, con un margen hasta el
   // mediodía (hora Ciudad de México) del día de vencimiento. Ver
   // getStudentLateFeeSummary más abajo.
-  var LATE_FEE_DAILY_AMOUNT = 100;
+  // Moratorio (CEO, 02/dic/2026): $50 por día de atraso, sin tope (se sigue
+  // acumulando hasta cubrir el pago), y empieza a correr cuando termina la
+  // clase de la alumna el día de pago (misma regla que Pagos en app.js).
+  var LATE_FEE_DAILY_AMOUNT = 50;
   var LATE_FEE_GRACE_CUTOFF_HOUR = 12;
+  var LATE_FEE_RULE_TEXT = "$50 diarios";
   var STUDENT_DOCUMENT_REQUIREMENTS = [
     "Reglamento Oficial 2027",
     "Carta Compromiso de Inscripción",
@@ -60,7 +64,7 @@
     "Comprobante de último grado de estudios"
   ];
   var DOCUMENT_DOWNLOADS = [
-    { label: "Descargar Reglamento Oficial 2027", href: "/images/mi-venezia-v2/REGLAMENTO_OFICIAL_2027.pdf?v=20261120" },
+    { label: "Descargar Reglamento Oficial 2027", href: "/images/mi-venezia-v2/REGLAMENTO_OFICIAL_2027.pdf?v=20261202-recargo" },
     { label: "Descargar Carta Compromiso de Inscripción", href: "/images/mi-venezia-v2/Carta_Compromiso_de_Inscripcion_-_Instituto_Venezia.pdf?v=20261120" }
   ];
   var BOOTSTRAP_DIRECTORS = [
@@ -802,7 +806,7 @@
         '<span class="mv2-late-fee-alert-icon" aria-hidden="true">&#9888;</span>' +
         '<div class="mv2-late-fee-alert-copy">' +
         '<strong>Tienes un cargo moratorio activo: ' + escapeHtml(formatMoney(lateFeeSummary.totalAmount)) + '</strong>' +
-        '<p>' + escapeHtml(formatLateFeeSummaryDetail(lateFeeSummary)) + '. Se sigue acumulando $100 diarios hasta cubrir el pago pendiente, tal como está estipulado en el reglamento de alumno.</p>' +
+        '<p>' + escapeHtml(formatLateFeeSummaryDetail(lateFeeSummary)) + '. Se sigue acumulando ' + LATE_FEE_RULE_TEXT + ' hasta cubrir el pago pendiente, tal como está estipulado en el Reglamento Oficial 2027.</p>' +
         '</div>' +
         '</section>'
       );
@@ -812,7 +816,7 @@
       '<span class="mv2-late-fee-alert-icon" aria-hidden="true">&#9888;</span>' +
       '<div class="mv2-late-fee-alert-copy">' +
       '<strong>Moratorio por atraso de pago</strong>' +
-      '<p>En caso de atraso, se aplicará un cargo moratorio de $100 diarios hasta cubrir el pago pendiente, tal como está estipulado en el reglamento de alumno.</p>' +
+      '<p>En caso de atraso, se aplicará un cargo moratorio de ' + LATE_FEE_RULE_TEXT + ' a partir de que termina tu clase del día de pago, tal como está estipulado en el Reglamento Oficial 2027.</p>' +
       '</div>' +
       '</section>'
     );
@@ -1482,7 +1486,51 @@
     return stringValue.length < 2 ? "0" + stringValue : stringValue;
   }
 
-  function getLateFeeDaysForDueDate(dueDateValue, date) {
+  function getClassEndMinutesFromSchedule(horario) {
+    var parts = text(horario).split(/\s+a\s+|\s*-\s*|\s+al?\s+/i);
+    var endText = parts.length > 1 ? parts[parts.length - 1] : "";
+    var match = endText.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.\s*m\.|p\.\s*m\.)?/i);
+    var hours;
+    var minutes;
+    var meridiem;
+    if (!match) {
+      return null;
+    }
+    hours = Number(match[1]) % 12;
+    minutes = Number(match[2] || 0);
+    meridiem = String(match[3] || "").toLowerCase().replace(/[^ap]/g, "");
+    if (meridiem === "p" || (!meridiem && hours >= 1 && hours <= 8)) {
+      hours += 12;
+    }
+    return hours * 60 + minutes;
+  }
+
+  function getStudentScheduleOnDate(student, dateValue) {
+    var changes = parseStudentGroupChanges(student && student.cambiosGrupo);
+    var schedule;
+    var index;
+    if (!changes.length || !dateValue) {
+      return text(student && student.horario);
+    }
+    schedule = changes[0].previousSchedule;
+    for (index = 0; index < changes.length; index += 1) {
+      if (changes[index].startDate && dateValue >= changes[index].startDate) {
+        schedule = changes[index].schedule;
+      }
+    }
+    return schedule || text(student && student.horario);
+  }
+
+  function getLateFeeCutoffMinutes(student, dueDateValue) {
+    var endMinutes = student ? getClassEndMinutesFromSchedule(getStudentScheduleOnDate(student, dueDateValue)) : null;
+    return endMinutes === null ? LATE_FEE_GRACE_CUTOFF_HOUR * 60 : endMinutes;
+  }
+
+  function getLateFeeAmountForDays(days) {
+    return Math.max(0, days) * LATE_FEE_DAILY_AMOUNT;
+  }
+
+  function getLateFeeDaysForDueDate(dueDateValue, date, cutoffMinutes) {
     var cutoff;
     var nowParts;
     var nowAsLocal;
@@ -1491,7 +1539,10 @@
     if (!dueDateValue) {
       return 0;
     }
-    cutoff = new Date(dueDateValue + "T" + pad2(LATE_FEE_GRACE_CUTOFF_HOUR) + ":00:00");
+    if (typeof cutoffMinutes !== "number" || isNaN(cutoffMinutes)) {
+      cutoffMinutes = LATE_FEE_GRACE_CUTOFF_HOUR * 60;
+    }
+    cutoff = new Date(dueDateValue + "T" + pad2(Math.floor(cutoffMinutes / 60)) + ":" + pad2(cutoffMinutes % 60) + ":00");
     if (isNaN(cutoff.getTime())) {
       return 0;
     }
@@ -1526,7 +1577,7 @@
         continue;
       }
       dueDate = (sessions[rule.sessionIndex] && sessions[rule.sessionIndex].date) || "";
-      days = getLateFeeDaysForDueDate(dueDate, new Date());
+      days = getLateFeeDaysForDueDate(dueDate, new Date(), getLateFeeCutoffMinutes(student, dueDate));
       if (days <= 0) {
         continue;
       }
@@ -1535,9 +1586,9 @@
         label: rule.label,
         dueDate: dueDate,
         days: days,
-        amount: days * LATE_FEE_DAILY_AMOUNT
+        amount: getLateFeeAmountForDays(days)
       });
-      totalAmount += days * LATE_FEE_DAILY_AMOUNT;
+      totalAmount += getLateFeeAmountForDays(days);
       if (days > maxDays) {
         maxDays = days;
       }
@@ -1924,7 +1975,7 @@
       return "Fecha de pago ya pasó";
     }
     if (days === 0) {
-      return "Vence hoy antes de las 12:00 pm";
+      return "Vence hoy, antes de que termine tu clase";
     }
     if (days === 1) {
       return "Vence mañana";
@@ -1977,7 +2028,7 @@
       }
       html +=
         '</ul>' +
-        '<p>' + escapeHtml("Moratorio acumulado: " + formatMoney(reminder.lateFee.totalAmount) + ". Se suman $100 diarios hasta cubrir el pago, según el reglamento de alumno. Cúbrelo en Dirección lo antes posible.") + '</p>';
+        '<p>' + escapeHtml("Moratorio acumulado: " + formatMoney(reminder.lateFee.totalAmount) + ". Se suman " + LATE_FEE_RULE_TEXT + " hasta cubrir el pago, según el Reglamento Oficial 2027. Cúbrelo en Dirección lo antes posible.") + '</p>';
       if (reminder.upcoming.length) {
         html += '<p class="mv2-payment-reminder-also">Además, tienes un pago próximo:</p><ul>';
         for (index = 0; index < reminder.upcoming.length; index += 1) {
@@ -1998,7 +2049,7 @@
       }
       html +=
         '</ul>' +
-        '<p>Cúbrelo antes de las 12:00 pm del día de pago para evitar el moratorio de $100 diarios.</p>' +
+        '<p>Cúbrelo antes de que termine tu clase del día de pago para evitar el moratorio de ' + LATE_FEE_RULE_TEXT + '.</p>' +
         '</article>';
     }
     container.hidden = false;
