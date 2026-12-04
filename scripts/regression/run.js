@@ -213,6 +213,11 @@ function answerSupabase(route, tables) {
   const url = new URL(route.request().url());
   const match = url.pathname.match(/\/rest\/v1\/([^/?]+)/);
   const table = match ? match[1] : "";
+  // Las funciones (rpc/...) no existen en los datos de prueba: se responde como
+  // PostgREST cuando la función no está (404 PGRST202).
+  if (table === "rpc") {
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ code: "PGRST202", message: "Could not find the function" }) });
+  }
   let rows = (tables[table] || []).slice();
   for (const [key, value] of url.searchParams.entries()) {
     if (value.startsWith("eq.")) {

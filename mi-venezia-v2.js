@@ -341,6 +341,124 @@
       "errores: " + (info.errors.length ? info.errors.join(" | ") : "sin errores");
   }
 
+  // Blindaje Etapa 1 (CEO, 04/dic/2026): la contraseña se verifica en la base
+  // (venezia_verify_student_login); el portal ya no compara contraseñas.
+  // callback(error, data, unavailable): unavailable=true si la base aún no
+  // tiene la función (antes de correr el SQL) para usar la forma anterior.
+  function postRpc(name, body, callback) {
+    var xhr;
+    var url = SUPABASE_URL + "/rest/v1/rpc/" + name;
+    if (!window.XMLHttpRequest) {
+      callback(null, null, true);
+      return;
+    }
+    xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    xhr.setRequestHeader("apikey", SUPABASE_KEY);
+    xhr.setRequestHeader("Authorization", "Bearer " + SUPABASE_KEY);
+    xhr.setRequestHeader("Content-Type", "application/json");
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.timeout = 22000;
+    xhr.onreadystatechange = function () {
+      var data;
+      if (xhr.readyState !== 4) {
+        return;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          data = JSON.parse(xhr.responseText || "{}");
+        } catch (error) {
+          callback(error, null, false);
+          return;
+        }
+        callback(null, data || {}, false);
+        return;
+      }
+      if (xhr.status === 404 || /PGRST202|Could not find the function/i.test(xhr.responseText || "")) {
+        callback(null, null, true);
+        return;
+      }
+      callback(new Error("Supabase HTTP " + xhr.status + " en rpc/" + name), null, false);
+    };
+    xhr.ontimeout = function () {
+      callback(new Error("Tiempo agotado validando el acceso"), null, false);
+    };
+    xhr.onerror = function () {
+      callback(new Error("No se pudo conectar con Supabase"), null, false);
+    };
+    xhr.send(JSON.stringify(body));
+  }
+
+  function findStudentIdentifierCandidates(identifier) {
+    var normalizedIdentifier = normalizeIdentifier(identifier);
+    var index;
+    var student;
+    var candidates = [];
+    if (!normalizedIdentifier) {
+      return candidates;
+    }
+    for (index = 0; index < state.students.length; index += 1) {
+      student = state.students[index];
+      if (
+        identifiersMatch(normalizedIdentifier, normalizeIdentifier(student.portalUser || "")) ||
+        identifiersMatch(normalizedIdentifier, normalizeIdentifier(student.telefono || ""))
+      ) {
+        candidates.push(student);
+      }
+    }
+    return candidates;
+  }
+
+  function verifyStudentLoginSecure(identifier, password, callback) {
+    var idCandidates = findStudentIdentifierCandidates(identifier);
+    var ids = [];
+    var index;
+    var normalizedPassword = normalizePassword(password);
+    state.debugInfo.studentsReviewed = state.students.length;
+    if (!idCandidates.length || !normalizedPassword) {
+      callback(null, []);
+      return;
+    }
+    for (index = 0; index < idCandidates.length; index += 1) {
+      ids.push(String(idCandidates[index].id));
+    }
+    postRpc("venezia_verify_student_login", {
+      p_identifier: text(identifier),
+      p_student_ids: ids,
+      p_password: normalizedPassword
+    }, function (error, data, unavailable) {
+      var matched = {};
+      var result = [];
+      var matchedIds;
+      if (unavailable) {
+        callback(null, findStudentLoginCandidates(identifier, password));
+        return;
+      }
+      if (error) {
+        callback(error, []);
+        return;
+      }
+      if (data && data.reason === "locked") {
+        callback(null, [], true);
+        return;
+      }
+      matchedIds = (data && data.student_ids) || [];
+      for (index = 0; index < matchedIds.length; index += 1) {
+        matched[String(matchedIds[index])] = true;
+      }
+      for (index = 0; index < idCandidates.length; index += 1) {
+        if (matched[String(idCandidates[index].id)]) {
+          result.push(idCandidates[index]);
+        }
+      }
+      result.sort(compareStudentLoginCandidates);
+      state.debugInfo.matchFound = result.length > 0;
+      state.debugInfo.matchedStudent = result.length ? (result[0].nombre || "Sin nombre") + " / " + (result[0].id || "sin id") : "";
+      updateDebug();
+      callback(null, result);
+    });
+  }
+
   function requestJson(path, callback) {
     var xhr;
     var url = SUPABASE_URL + "/rest/v1/" + path;
@@ -3352,7 +3470,24 @@
         showRuntimeError("No pudimos cargar la fuente de datos. Intenta de nuevo en unos segundos.", error);
         return;
       }
-      candidates = findStudentLoginCandidates(loginUser, password);
+      verifyStudentLoginSecure(loginUser, password, function (verifyError, verifiedCandidates, locked) {
+        continueLogin(verifyError, verifiedCandidates, locked);
+      });
+    });
+    function continueLogin(verifyError, verifiedCandidates, locked) {
+      var candidates = verifiedCandidates || [];
+      var selectable;
+      var index;
+      if (verifyError) {
+        setLoginBusy(false);
+        showRuntimeError("No pudimos validar tu acceso. Revisa tu internet e intenta de nuevo.", verifyError);
+        return;
+      }
+      if (locked) {
+        setLoginBusy(false);
+        setFeedback("Demasiados intentos. Espera 15 minutos y vuelve a intentar.", "error");
+        return;
+      }
       if (!candidates.length) {
         setLoginBusy(false);
         setFeedback("Usuario o contraseña incorrectos", "error");
@@ -3375,7 +3510,7 @@
       }
       saveSession(selectable[0]);
       openDashboard(selectable[0]);
-    });
+    }
     return false;
   }
 

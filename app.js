@@ -2510,7 +2510,8 @@ async function syncStaffInternalAccess(record) {
     fullName: record.nombre || "",
     username: record.username || "",
     phone: record.telefono || "",
-    password: record.password || "",
+    // Etapa 1: vacío = conservar la contraseña actual (la base la tiene cifrada).
+    password: record.password || __veneziaGet(existingUser, "password") || "",
     role: __veneziaGet(existingUser, "role") || mappedRole,
     branch: preservedAllBranchesScope || record.sucursal || __veneziaGet(existingUser, "branch") || "",
     status: record.estado || __veneziaGet(existingUser, "status") || "Activo",
@@ -6861,7 +6862,9 @@ function syncStudentAccessRecords() {
   studentAccessRecords = allOperationalStudents.map((student) => {
     const existing = accessByStudentId.get(student.id);
     if (existing) {
-      const nextPassword = student.portalPassword || existing.password || getDefaultStudentPassword(student.telefono);
+      // Etapa 1: con contraseñas cifradas la columna llega vacía; NO se inventa
+      // una contraseña por defecto (pisaría la real). Vacío = conservar.
+      const nextPassword = student.portalPassword || existing.password || "";
       if (existing.telefono !== normalizePhone(student.telefono) || existing.password !== nextPassword) {
         changed = true;
       }
@@ -6942,7 +6945,8 @@ function getInternalUserFormData() {
     fullName: String(formData.get("nombre") || "").trim(),
     username,
     phone: __veneziaGet(existingUser, "phone") || "",
-    password: String(formData.get("password") || "").trim(),
+    // Etapa 1: al editar, contraseña vacía = conservar la actual (cifrada).
+    password: String(formData.get("password") || "").trim() || __veneziaGet(existingUser, "password") || "",
     role,
     branch,
     status: formData.get("estado"),
@@ -7382,6 +7386,11 @@ function resetInternalUserForm() {
   internalUserForm.reset();
   document.getElementById("internalUserId").value = "";
   internalUserSubmitButton.textContent = "Guardar usuario";
+  const internalUserPasswordInput = document.getElementById("internalUserPassword");
+  if (internalUserPasswordInput) {
+    internalUserPasswordInput.required = true;
+    internalUserPasswordInput.placeholder = "";
+  }
 }
 
 function resetStaffForm() {
@@ -10636,7 +10645,11 @@ function editInternalUser(id) {
   document.getElementById("internalUserId").value = user.id;
   document.getElementById("internalUserNombre").value = user.fullName;
   document.getElementById("internalUserLogin").value = user.username || user.phone;
-  document.getElementById("internalUserPassword").value = user.password;
+  const internalUserPasswordInput = document.getElementById("internalUserPassword");
+  internalUserPasswordInput.value = user.password || "";
+  // Etapa 1: la contraseña está cifrada; al editar, el campo es opcional.
+  internalUserPasswordInput.required = false;
+  internalUserPasswordInput.placeholder = "Déjalo vacío para no cambiarla";
   document.getElementById("internalUserRol").value = user.role;
   document.getElementById("internalUserSucursal").value = user.branch;
   document.getElementById("internalUserEstado").value = user.status || "Activo";
@@ -17410,9 +17423,14 @@ function renderStudentFile(studentId) {
     <button class="secondary-btn student-file-action" type="button" data-student-file-action="copy-user" ${student.portalUser ? "" : "disabled"}>
       Copiar usuario Mi Venezia
     </button>
-    <button class="secondary-btn student-file-action" type="button" data-student-file-action="copy-password" ${student.portalPassword ? "" : "disabled"}>
-      Copiar contraseña
+    <button class="secondary-btn student-file-action" type="button" data-student-file-action="copy-password" ${getStudentFileCopyablePassword(student) ? "" : "disabled"}>
+      ${hasReadablePortalPassword(student.portalPassword) ? "Copiar contraseña" : "Copiar contraseña inicial"}
     </button>
+    ${
+      hasReadablePortalPassword(student.portalPassword) || !getStudentInitialPortalPassword(student)
+        ? ""
+        : `<button class="secondary-btn student-file-action" type="button" data-student-file-action="reset-password">Restablecer a la inicial</button>`
+    }
     ${whatsappActionMarkup}
   `;
 
@@ -17451,7 +17469,15 @@ function renderStudentFile(studentId) {
 
   renderStudentFileInfoList(studentFilePortal, [
     { label: "Usuario Mi Venezia", value: student.portalUser || "-", highlight: true },
-    { label: "Contraseña Mi Venezia", value: student.portalPassword || "-", highlight: true },
+    {
+      label: "Contraseña Mi Venezia",
+      value: hasReadablePortalPassword(student.portalPassword)
+        ? student.portalPassword
+        : getStudentInitialPortalPassword(student)
+          ? `Cifrada · inicial: ${getStudentInitialPortalPassword(student)}`
+          : "Cifrada",
+      highlight: true,
+    },
   ]);
 
   renderStudentFileInfoList(studentFilePayments, [
@@ -17556,6 +17582,133 @@ function studentPortalLoginIdentifiersMatch(inputIdentifier, candidateIdentifier
   }
 
   return false;
+}
+
+// ===== Blindaje Etapa 1 (CEO, 04/dic/2026): contraseñas cifradas =====
+// Las contraseñas ya no se comparan en el navegador: se le pregunta a la base
+// (funciones venezia_verify_*) y solo responde sí/no. Si la base aún no tiene
+// esas funciones (antes de correr el SQL de la Etapa 1), se usa la forma
+// anterior para no dejar a nadie fuera durante la transición.
+function isMissingSupabaseRpcError(error) {
+  const text = `${__veneziaGet(error, "code") || ""} ${__veneziaGet(error, "message") || ""}`;
+  return /PGRST202|42883|Could not find the function|function .* does not exist/i.test(text);
+}
+
+async function callVeneziaSecurityRpc(name, params) {
+  const client = __veneziaGet(typeof window !== "undefined" ? window.VeneziaSupabase : null, "client");
+  if (!client || typeof client.rpc !== "function") {
+    return { unavailable: true };
+  }
+  try {
+    const { data, error } = await client.rpc(name, params);
+    if (error) {
+      return isMissingSupabaseRpcError(error) ? { unavailable: true } : { error };
+    }
+    return { data: data || {} };
+  } catch (error) {
+    return { error };
+  }
+}
+
+const STORED_PASSWORD_PLACEHOLDER_PATTERN = /^\s*$/;
+
+function hasReadablePortalPassword(value) {
+  return !STORED_PASSWORD_PLACEHOLDER_PATTERN.test(String(value || ""));
+}
+
+function getStudentPortalLoginCandidates(identifier) {
+  const normalizedIdentifier = normalizeStudentPortalLoginIdentifier(identifier);
+  if (!normalizedIdentifier) {
+    return [];
+  }
+  return students.filter((student) => {
+    if (isStudentDeleted(student)) {
+      return false;
+    }
+    const portalUser = normalizeStudentPortalLoginIdentifier(student.portalUser || "");
+    const portalPhone = normalizeStudentPortalLoginIdentifier(student.telefono || "");
+    return (
+      studentPortalLoginIdentifiersMatch(normalizedIdentifier, portalUser) ||
+      studentPortalLoginIdentifiersMatch(normalizedIdentifier, portalPhone)
+    );
+  });
+}
+
+// Contraseña inicial de Mi Venezia: "Venezia" + año de nacimiento.
+function getStudentInitialPortalPassword(student) {
+  const birthDate = String(__veneziaGet(student, "fechaNacimiento") || "").trim();
+  return birthDate && getBirthYear(birthDate) ? buildStudentPortalPassword(birthDate) : "";
+}
+
+function getStudentFileCopyablePassword(student) {
+  if (!student) {
+    return "";
+  }
+  return hasReadablePortalPassword(student.portalPassword) ? student.portalPassword : getStudentInitialPortalPassword(student);
+}
+
+// Dirección/asesora restablece la contraseña de Mi Venezia a la inicial
+// (por si la alumna la cambió y la olvidó). La base la guarda cifrada.
+async function resetStudentPortalPasswordToInitial(studentId, button) {
+  const student = getStudentById(studentId);
+  const initialPassword = getStudentInitialPortalPassword(student);
+  if (!student || !initialPassword) {
+    return;
+  }
+  const confirmed = window.confirm(
+    `¿Restablecer la contraseña de Mi Venezia de ${student.nombre || "esta alumna"} a la inicial (${initialPassword})?\n\nSi la alumna la había cambiado, la anterior dejará de funcionar.`
+  );
+  if (!confirmed) {
+    return;
+  }
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Restableciendo…";
+  }
+  const studentSaveResult = await saveStudentRecord({ ...student, portalPassword: initialPassword });
+  const existingAccessRecord = studentAccessRecords.find((record) => record.studentId === student.id);
+  if (studentSaveResult.synced && existingAccessRecord) {
+    await saveStudentPortalAccessRecord({
+      ...existingAccessRecord,
+      telefono: normalizePhone(student.telefono),
+      password: initialPassword,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  if (button) {
+    button.disabled = false;
+    button.textContent = studentSaveResult.synced ? "Restablecida ✓" : "No se pudo restablecer";
+  }
+}
+
+// Devuelve { student } | { locked: true } | { student: null }
+async function findStudentPortalLoginSecure(identifier, password, debugContext = null) {
+  const candidates = getStudentPortalLoginCandidates(identifier);
+  if (debugContext) {
+    debugContext.totalStudents = students.length;
+    debugContext.reviewedStudents = students.length;
+    debugContext.identifierMatches = candidates.length;
+  }
+  const normalizedPassword = normalizeStudentPortalLoginPassword(password);
+  if (!candidates.length || !normalizedPassword) {
+    return { student: null };
+  }
+  const result = await callVeneziaSecurityRpc("venezia_verify_student_login", {
+    p_identifier: String(identifier || ""),
+    p_student_ids: candidates.map((student) => String(student.id)),
+    p_password: normalizedPassword,
+  });
+  if (result.unavailable) {
+    return { student: getStudentPortalLoginMatch(identifier, password, debugContext) };
+  }
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.data.reason === "locked") {
+    return { student: null, locked: true };
+  }
+  const matchedIds = new Set((result.data.student_ids || []).map(String));
+  return { student: candidates.find((student) => matchedIds.has(String(student.id))) || null };
 }
 
 function getStudentPortalLoginMatch(identifier, password, debugContext = null) {
@@ -19615,13 +19768,29 @@ async function handleMiVeneziaPasswordChange(event) {
   setPortalPasswordFeedback(miVeneziaPasswordFeedback);
 
   try {
-    await validateSupabasePassword({
-      table: "students",
-      id: currentPortalStudentId,
-      passwordField: "password",
-      currentPassword,
-      entityLabel: "el estudiante",
+    // Etapa 1: la base verifica la contraseña actual y guarda la nueva cifrada.
+    const secureChange = await callVeneziaSecurityRpc("venezia_change_student_password", {
+      p_student_id: String(currentPortalStudentId),
+      p_current: normalizeStudentPortalLoginPassword(currentPassword),
+      p_new: normalizeStudentPortalLoginPassword(newPassword),
     });
+    if (secureChange.unavailable) {
+      await validateSupabasePassword({
+        table: "students",
+        id: currentPortalStudentId,
+        passwordField: "password",
+        currentPassword,
+        entityLabel: "el estudiante",
+      });
+    } else if (secureChange.error) {
+      throw new Error("No se pudo validar tu contraseña actual. Revisa tu internet e intenta de nuevo.");
+    } else if (!secureChange.data.ok) {
+      throw new Error(
+        secureChange.data.reason === "locked"
+          ? "Demasiados intentos. Espera 15 minutos y vuelve a intentar."
+          : "La contraseña actual no es correcta."
+      );
+    }
 
     students = await dataService.entities.students.getAllPrimary(() => []);
     studentAccessRecords = await dataService.entities.studentPortalAccess.getAllPrimary(() => []);
@@ -21248,13 +21417,26 @@ internalLoginForm.addEventListener("submit", async (event) => {
   const formData = new FormData(internalLoginForm);
   const username = String(formData.get("login") || "").trim();
   const password = String(formData.get("password") || "");
-  const user = internalUsers.find(
-    (item) =>
-      item.username === username &&
-      item.password === password &&
-      item.status === "Activo" &&
-      item.role !== "Alumna"
-  );
+  if (!internalLoginError.dataset.defaultText) {
+    internalLoginError.dataset.defaultText = internalLoginError.textContent;
+  }
+  internalLoginError.textContent = internalLoginError.dataset.defaultText;
+  const isLoginCandidate = (item) => item.username === username && item.status === "Activo" && item.role !== "Alumna";
+  let user = null;
+  const serverCheck = await callVeneziaSecurityRpc("venezia_verify_staff_login", {
+    p_username: username,
+    p_password: password,
+  });
+  if (serverCheck.unavailable) {
+    user = internalUsers.find((item) => isLoginCandidate(item) && item.password === password) || null;
+  } else if (serverCheck.data && serverCheck.data.ok) {
+    user = internalUsers.find((item) => String(item.id) === String(serverCheck.data.user_id) && isLoginCandidate(item)) || null;
+  } else if (serverCheck.data && serverCheck.data.reason === "locked") {
+    internalLoginError.textContent = "Demasiados intentos con este usuario. Espera 15 minutos y vuelve a intentar.";
+  } else if (serverCheck.error) {
+    console.error("[Login] No se pudo validar con la base de datos.", serverCheck.error);
+    internalLoginError.textContent = "No se pudo validar el acceso. Revisa tu internet e intenta de nuevo.";
+  }
 
   if (!user) {
     internalLoginError.hidden = false;
@@ -21515,7 +21697,7 @@ function applyMiVeneziaLoginImmediateFeedback(trigger = null) {
   setMiVeneziaLoginFeedback("Validando acceso...", "info");
 }
 
-function handleMiVeneziaLoginAttempt(event, source = "submit") {
+async function handleMiVeneziaLoginAttempt(event, source = "submit") {
   if (event) {
     event.preventDefault();
     event.stopPropagation();
@@ -21560,7 +21742,12 @@ function handleMiVeneziaLoginAttempt(event, source = "submit") {
       return;
     }
 
-    const student = getStudentPortalLoginMatch(login, password, loginDebug);
+    const secureLogin = await findStudentPortalLoginSecure(login, password, loginDebug);
+    const student = secureLogin.student;
+    if (secureLogin.locked) {
+      setMiVeneziaLoginFeedback("Demasiados intentos. Espera 15 minutos y vuelve a intentar.", "error");
+      return;
+    }
     appendMiVeneziaLoginDebug("alumnos totales", String(loginDebug.totalStudents || 0));
     appendMiVeneziaLoginDebug("alumnos revisados", String(loginDebug.reviewedStudents || 0));
     appendMiVeneziaLoginDebug("coincidencias de usuario", String(loginDebug.identifierMatches || 0));
@@ -22590,7 +22777,10 @@ studentFileOverlay.addEventListener("click", (event) => {
       copyStudentFileValue(__veneziaGet(getStudentById(activeStudentFileId), "portalUser") || "", actionButton);
     }
     if (actionButton.dataset.studentFileAction === "copy-password") {
-      copyStudentFileValue(__veneziaGet(getStudentById(activeStudentFileId), "portalPassword") || "", actionButton);
+      copyStudentFileValue(getStudentFileCopyablePassword(getStudentById(activeStudentFileId)), actionButton);
+    }
+    if (actionButton.dataset.studentFileAction === "reset-password") {
+      void resetStudentPortalPasswordToInitial(activeStudentFileId, actionButton);
     }
     return;
   }
