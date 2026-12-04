@@ -667,6 +667,11 @@ const paymentsFollowingWeekendEmptyState = document.getElementById("paymentsFoll
 const paymentsReviewTableBody = document.getElementById("paymentsReviewTableBody");
 const paymentsReviewEmptyState = document.getElementById("paymentsReviewEmptyState");
 const paymentsOverdueTableBody = document.getElementById("paymentsOverdueTableBody");
+const directorToolsPanel = document.getElementById("directorToolsPanel");
+const directorToolsSummary = document.getElementById("directorToolsSummary");
+const directorRepairButton = document.getElementById("directorRepairButton");
+const directorBackupButton = document.getElementById("directorBackupButton");
+const directorToolsBackupStatus = document.getElementById("directorToolsBackupStatus");
 const paymentsOverdueSubtitle = document.getElementById("paymentsOverdueSubtitle");
 const paymentsOverdueEmptyState = document.getElementById("paymentsOverdueEmptyState");
 const paymentsContinuityTableBody = document.getElementById("paymentsContinuityTableBody");
@@ -1200,12 +1205,18 @@ async function saveStudentRecord(record) {
   return result;
 }
 
+// Blindaje Etapa 0 (CEO, 04/dic/2026): al abrir el sistema o regresar a la
+// pestaña YA NO se corren "reparaciones" automáticas de Pagos ↔ Finanzas ni de
+// inscripciones de Altas. Esas escrituras en segundo plano corrían en cualquier
+// computadora o celular, y con datos viejos en caché podían pisar datos buenos
+// (el 3/dic se reescribieron 89 pagos en 47 s). Ahora solo Dirección las corre
+// desde Pagos > Herramientas de Dirección, viendo antes qué va a cambiar.
 async function refreshSharedSupabaseState({
   force = false,
   render = true,
   syncLocalPayments = true,
-  reconcilePaymentsFinance = true,
-  reconcileAltaInscription = true,
+  reconcilePaymentsFinance = false,
+  reconcileAltaInscription = false,
 } = {}) {
   if (!dataService.supabaseReady) {
     return false;
@@ -8701,9 +8712,30 @@ function isLocalPaymentFallbackCandidate(localRecord, remoteRecords = paymentRec
   return !findExactRemotePaymentMatchById(__veneziaGet(localRecord, "id"), remoteRecords);
 }
 
+// Un pago que no se pudo guardar se reintenta solo si es reciente (menos de
+// 48 h). Copias viejas guardadas en un navegador ya no se suben solas: se
+// revisan desde Herramientas de Dirección (Blindaje Etapa 0, 04/dic/2026).
+const LOCAL_PAYMENT_AUTO_SYNC_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
+function isRecentLocalPaymentFallback(record, now = Date.now()) {
+  const stamp = Date.parse(
+    __veneziaGet(record, "localSyncAttemptedAt") || __veneziaGet(record, "updatedAt") || __veneziaGet(record, "createdAt") || ""
+  );
+  return Number.isFinite(stamp) && now - stamp <= LOCAL_PAYMENT_AUTO_SYNC_MAX_AGE_MS;
+}
+
+function getStaleLocalPaymentFallbacks(remoteRecords = paymentRecords) {
+  const localRecords = dataService.entities.payments.getAll(() => []);
+  return localRecords.filter(
+    (record) => isLocalPaymentFallbackCandidate(record, remoteRecords) && !isRecentLocalPaymentFallback(record)
+  );
+}
+
 function getLocalPaymentFallbackCandidates(remoteRecords = paymentRecords) {
   const localRecords = dataService.entities.payments.getAll(() => []);
-  return localRecords.filter((record) => isLocalPaymentFallbackCandidate(record, remoteRecords));
+  return localRecords.filter(
+    (record) => isLocalPaymentFallbackCandidate(record, remoteRecords) && isRecentLocalPaymentFallback(record)
+  );
 }
 
 function prepareLocalPaymentFallbackForSync(record, existingRemoteRecord = null) {
@@ -15484,6 +15516,148 @@ function renderPaymentsOverduePanel() {
   }
 }
 
+// ===== Herramientas de Dirección (Blindaje Etapa 0, 04/dic/2026) =====
+function canUseDirectorMaintenanceTools() {
+  return __veneziaGet(getCurrentInternalUser(), "role") === "Director General";
+}
+
+function getPaymentMaintenancePreview() {
+  const findings = auditPaymentFinanceLinks();
+  const todayIncomplete = getTodayIncompletePaymentReconciliations({ today: getCurrentMexicoDateValue() });
+  const invalidAltaInscriptions = getReconcilableInvalidAltaInscriptionRecords();
+  const lines = [
+    ["Pagos de hoy sin cantidad o fecha real", todayIncomplete.length],
+    ["Pagos con fecha real distinta a Finanzas", findings.stalePaymentRealDate.length],
+    ["Ingresos en Finanzas con fecha/categoría desactualizada", findings.staleLinkedFinanceRecord.length],
+    ["Pagos cobrados sin su ingreso en Finanzas", findings.missingLinkedFinance.length],
+    ["Ingresos duplicados de un mismo pago", findings.duplicateLinkedFinance.length],
+    ["Inscripciones en Finanzas de altas eliminadas (se cancelan)", invalidAltaInscriptions.length],
+  ];
+  return {
+    lines,
+    total: lines.reduce((sum, [, count]) => sum + count, 0),
+    staleLocalCount: getStaleLocalPaymentFallbacks().length,
+  };
+}
+
+function renderDirectorToolsPanel() {
+  if (!directorToolsPanel) {
+    return;
+  }
+  const allowed = canUseDirectorMaintenanceTools();
+  directorToolsPanel.hidden = !allowed;
+  if (!allowed || !directorToolsSummary) {
+    return;
+  }
+  const preview = getPaymentMaintenancePreview();
+  directorToolsSummary.innerHTML = `
+    <ul class="director-tools-list">
+      ${preview.lines
+        .map(([label, count]) => `<li><span>${escapeHtml(label)}</span><strong>${count}</strong></li>`)
+        .join("")}
+    </ul>
+    ${
+      preview.staleLocalCount
+        ? `<p class="module-helper-copy">Este navegador tiene ${preview.staleLocalCount} pago(s) viejo(s) guardado(s) sin subir. Ya no se suben solos para no pisar datos buenos.</p>`
+        : ""
+    }
+  `;
+  if (directorRepairButton) {
+    directorRepairButton.disabled = preview.total === 0;
+    directorRepairButton.textContent = preview.total === 0 ? "Todo cuadra: nada que reparar" : `Aplicar ${preview.total} reparación(es)`;
+  }
+}
+
+async function runDirectorPaymentRepair() {
+  if (!canUseDirectorMaintenanceTools()) {
+    return;
+  }
+  await refreshSharedSupabaseState({ force: true, render: false, syncLocalPayments: false });
+  const preview = getPaymentMaintenancePreview();
+  if (preview.total === 0) {
+    renderDirectorToolsPanel();
+    return;
+  }
+  const detail = preview.lines.filter(([, count]) => count > 0).map(([label, count]) => `• ${label}: ${count}`).join("\n");
+  const confirmed = window.confirm(
+    `Se van a aplicar estas reparaciones en Pagos y Finanzas:\n\n${detail}\n\nTe recomiendo descargar un respaldo antes. ¿Continuar?`
+  );
+  if (!confirmed) {
+    return;
+  }
+  directorRepairButton.disabled = true;
+  directorRepairButton.textContent = "Reparando…";
+  await reconcilePaymentFinanceRecords();
+  await reconcileAltaInscriptionRecords();
+  await refreshSharedSupabaseState({ force: true, render: true, syncLocalPayments: false });
+  renderDirectorToolsPanel();
+}
+
+const DIRECTOR_BACKUP_TABLES = [
+  "students",
+  "student_payments",
+  "finance_records",
+  "attendance_records",
+  "prospects",
+  "staff",
+  "student_portal_profiles",
+  "internal_users",
+];
+// Las contraseñas NO van en el archivo de respaldo (quedaría un archivo con
+// todas las claves en texto plano en una computadora o en WhatsApp).
+const DIRECTOR_BACKUP_OMIT_COLUMNS = new Set(["password", "portal_password"]);
+
+async function downloadDirectorBackup() {
+  if (!canUseDirectorMaintenanceTools()) {
+    return;
+  }
+  const client = __veneziaGet(window.VeneziaSupabase, "client");
+  if (!client) {
+    window.alert("No hay conexión con la base de datos; intenta de nuevo en un momento.");
+    return;
+  }
+  directorBackupButton.disabled = true;
+  directorBackupButton.textContent = "Preparando respaldo…";
+  const backup = { generadoEl: new Date().toISOString(), generadoPor: __veneziaGet(getCurrentInternalUser(), "fullName") || "", tablas: {} };
+  const errors = [];
+  for (const table of DIRECTOR_BACKUP_TABLES) {
+    const rows = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await client.from(table).select("*").range(from, from + 999);
+      if (error) {
+        errors.push(`${table}: ${error.message || error}`);
+        break;
+      }
+      rows.push(...(data || []));
+      if (!data || data.length < 1000) {
+        break;
+      }
+    }
+    backup.tablas[table] = rows.map((row) => {
+      const clean = { ...row };
+      DIRECTOR_BACKUP_OMIT_COLUMNS.forEach((column) => delete clean[column]);
+      return clean;
+    });
+  }
+  const stamp = getCurrentMexicoDateValue();
+  const blob = new Blob([JSON.stringify(backup, null, 1)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `respaldo-venezia-one-${stamp}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+  directorBackupButton.disabled = false;
+  directorBackupButton.textContent = "Descargar respaldo";
+  if (directorToolsBackupStatus) {
+    const counts = Object.entries(backup.tablas).map(([table, rows]) => `${table}: ${rows.length}`).join(" · ");
+    directorToolsBackupStatus.textContent = errors.length
+      ? `Respaldo descargado con avisos (${errors.join("; ")}). ${counts}`
+      : `Respaldo descargado (${stamp}). ${counts}`;
+  }
+}
+
 function renderPaymentReviewRiskBadge(risk) {
   const tone = risk === "ALTO" ? "red" : risk === "MEDIO" ? "gold" : "greige";
   return renderStudentFileBadge(risk, tone);
@@ -15776,6 +15950,7 @@ function renderPaymentsLifecyclePanels() {
 
   renderPaymentsOverduePanel();
   renderPaymentsReviewPanel();
+  renderDirectorToolsPanel();
 
   if (paymentsContinuityTableBody) {
     paymentsContinuityTableBody.innerHTML = followupStudents
@@ -22369,6 +22544,18 @@ paymentsTableBody.addEventListener("click", async (event) => {
     await deletePaymentForStudent(actionButton.dataset.id);
   }
 });
+
+if (directorRepairButton) {
+  directorRepairButton.addEventListener("click", () => {
+    void runDirectorPaymentRepair();
+  });
+}
+
+if (directorBackupButton) {
+  directorBackupButton.addEventListener("click", () => {
+    void downloadDirectorBackup();
+  });
+}
 
 if (paymentsOverdueTableBody) {
   paymentsOverdueTableBody.addEventListener("click", (event) => {
