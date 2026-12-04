@@ -1010,6 +1010,7 @@
     function done() {
       pending -= 1;
       if (pending <= 0) {
+        applyFinanceConceptStatuses(details);
         callback(details);
       }
     }
@@ -1353,7 +1354,9 @@
     if (!isPaymentRuleApplicableForStudent(rule, student)) {
       return "No aplica";
     }
-    return normalizedValue === "No aplica" ? "Pendiente" : normalizedValue;
+    // "No aplica" puesto a mano por Dirección se respeta (igual que Pagos,
+    // CEO 04/dic/2026). Antes se convertía en "Pendiente".
+    return normalizedValue;
   }
 
   function getStudentAttendanceBaseDate(student) {
@@ -1720,6 +1723,54 @@
       updatedAt: "",
       createdAt: ""
     };
+  }
+
+  // Igual que Pagos en el sistema interno (applyPaymentConceptDetailsToPaymentRecord
+  // en app.js): si un concepto (C1, C2, mensualidades) tiene su movimiento en
+  // Finanzas con monto, cuenta como "Pagado" aunque el estado no se haya
+  // guardado en el registro de pagos. Sin esto la alumna veía "Pendiente" en
+  // su portal mientras en Pagos salía "Pagado" (caso Valeria Pérez, 04/dic/2026).
+  function isNoApplyStatusText(value) {
+    return text(value).toLowerCase().replace(/\s+/g, " ") === "no aplica";
+  }
+
+  function applyFinanceConceptStatuses(details) {
+    var payments = (details && details.payments) || [];
+    var finance = (details && details.finance) || [];
+    var paymentById = {};
+    var latest = null;
+    var index;
+    var record;
+    var match;
+    var field;
+    var target;
+    if (!payments.length || !finance.length) {
+      return;
+    }
+    for (index = 0; index < payments.length; index += 1) {
+      paymentById[payments[index].id] = payments[index];
+      if (!latest || getPaymentSortValue(payments[index]).localeCompare(getPaymentSortValue(latest)) > 0) {
+        latest = payments[index];
+      }
+    }
+    for (index = 0; index < finance.length; index += 1) {
+      record = finance[index];
+      if (!record || record.cancelled || !(Number(record.monto) > 0)) {
+        continue;
+      }
+      match = /^student_payments:([^:]+):(certificadoP[12]|mensualidad[1-6])$/.exec(text(record.reference));
+      if (!match || !paymentById[match[1]]) {
+        continue;
+      }
+      field = match[2];
+      // Se marca en el registro más reciente, que es el que manda al combinar.
+      target = latest;
+      // "No aplica" lo pone Dirección a propósito (p. ej. alumna que no
+      // tramitará certificado): manda sobre Finanzas (CEO, 04/dic/2026).
+      if (!isEligiblePaymentStatus(target[field]) && !isNoApplyStatusText(target[field])) {
+        target[field] = "Pagado";
+      }
+    }
   }
 
   function getPaymentSortValue(payment) {

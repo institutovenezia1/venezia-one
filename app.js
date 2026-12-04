@@ -8131,7 +8131,9 @@ function getPaymentConceptDetailLegacyAmount(paymentRecord, conceptDefinition) {
 function getPaymentConceptDetailFromSpecificFinance(paymentRecord, conceptDefinition, financeRecord) {
   const storedStatus = String(__veneziaGet(paymentRecord, conceptDefinition.key) || "").trim();
   const amount = parsePaymentAmount(__veneziaGet(financeRecord, "monto"));
-  const status = isEligiblePaymentStatus(storedStatus)
+  // "No aplica" lo marca Dirección a propósito (p. ej. alumna que no tramitará
+  // certificado) y manda sobre lo que haya en Finanzas (CEO, 04/dic/2026).
+  const status = isEligiblePaymentStatus(storedStatus) || storedStatus.toLowerCase() === "no aplica"
     ? storedStatus
     : amount > 0
       ? "Pagado"
@@ -14101,7 +14103,10 @@ function normalizePaymentStatusForCourseRule(value, rule, student) {
   if (!isPaymentReferenceRuleApplicableForStudent(rule, student)) {
     return "No aplica";
   }
-  return normalizedValue === "No aplica" ? "Pendiente" : normalizedValue;
+  // "No aplica" puesto a mano por Dirección se respeta (p. ej. alumna que no
+  // tramitará certificado): no cuenta como pendiente ni genera moratorio
+  // (CEO, 04/dic/2026). Antes se convertía en "Pendiente".
+  return normalizedValue;
 }
 
 function getPaymentStatusForCourseField(field, student, paymentRecord = {}) {
