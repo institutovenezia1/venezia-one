@@ -121,7 +121,8 @@ window.VeneziaDocenteContent = (function () {
         "barba y cuidado facial masculino; y tenga el criterio técnico y la presentación profesional para atender " +
         "a cualquier cliente en un ambiente de barbería real.",
       // Temario actualizado por el profesor de Barbería (CEO, 07/dic/2026).
-      // Mes 1: clases 1-5 · Mes 2: 6-9 · Mes 3: 10-13 · Mes 4: 14-17 · Mes 5: 18-21 · Mes 6: 22-24.
+      // 4 clases por mes: Mes 1: 1-4 · Mes 2: 5-8 · Mes 3: 9-12 · Mes 4: 13-16 · Mes 5: 17-20 · Mes 6: 21-24.
+      // Fades de abajo hacia arriba: light, low, mid, high (CEO, 07/dic/2026).
       clases: [
         {
           numero: 1,
@@ -163,28 +164,28 @@ window.VeneziaDocenteContent = (function () {
           numero: 6,
           titulo: "Práctica con modelo: light fade",
           secciones: [
-            { nombre: "Contenido", items: ["Introducción al fade", "Light fade (desvanecido suave)", "Técnicas de transición", "Práctica con modelo real"] },
+            { nombre: "Contenido", items: ["Introducción al fade", "Light fade (desvanecido suave)", "Práctica con modelo real"] },
           ],
         },
         {
           numero: 7,
+          titulo: "Práctica con modelo: low fade",
+          secciones: [
+            { nombre: "Contenido", items: ["Low fade", "Técnicas de transición", "Práctica con modelo real"] },
+          ],
+        },
+        {
+          numero: 8,
           titulo: "Práctica con modelo: mid fade",
           secciones: [
             { nombre: "Contenido", items: ["Mid fade", "Técnicas de transición", "Práctica con modelo real"] },
           ],
         },
         {
-          numero: 8,
+          numero: 9,
           titulo: "Práctica con modelo: high fade",
           secciones: [
             { nombre: "Contenido", items: ["High fade", "Manejo de sombras", "Práctica con modelo real"] },
-          ],
-        },
-        {
-          numero: 9,
-          titulo: "Práctica con modelo: low fade",
-          secciones: [
-            { nombre: "Contenido", items: ["Low fade", "Práctica con modelo real"] },
           ],
         },
         {
