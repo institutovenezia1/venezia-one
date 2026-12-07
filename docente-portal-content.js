@@ -114,167 +114,183 @@ window.VeneziaDocenteContent = (function () {
       totalClases: 24,
       descripcion:
         "Diseñado para desarrollar habilidades profesionales de barbería: manejo de máquina, tijera y navaja, " +
-        "cortes clásicos y modernos, desvanecidos, grecas, diseño y servicios de barba y cuidado facial masculino.",
+        "cortes clásicos y modernos, desvanecidos, grecas con pigmento, diseño y servicios de barba y cuidado facial masculino.",
       objetivoFinal:
         "Que al terminar los seis meses, el alumno domine el manejo profesional de máquina, tijera y navaja; " +
         "ejecute cortes clásicos, desvanecidos y diseños modernos con precisión; ofrezca servicios completos de " +
         "barba y cuidado facial masculino; y tenga el criterio técnico y la presentación profesional para atender " +
         "a cualquier cliente en un ambiente de barbería real.",
+      // Temario actualizado por el profesor de Barbería (CEO, 07/dic/2026).
+      // Mes 1: clases 1-5 · Mes 2: 6-9 · Mes 3: 10-13 · Mes 4: 14-17 · Mes 5: 18-21 · Mes 6: 22-24.
       clases: [
         {
           numero: 1,
-          titulo: "Introducción a la barbería y bioseguridad",
+          titulo: "Introducción a la barbería (teoría)",
           secciones: [
-            {
-              nombre: "Teoría",
-              items: [
-                "Presentación del curso",
-                "Higiene y bioseguridad",
-                "Desinfección de herramientas",
-                "Ergonomía y postura correcta",
-                "Conocimiento del área de trabajo",
-              ],
-            },
-            {
-              nombre: "Práctica",
-              items: ["Práctica con globos y cabezote de unicel"],
-            },
+            { nombre: "Teoría", items: ["Presentación del curso", "Higiene y bioseguridad", "Desinfección de herramientas", "Ergonomía y postura correcta", "Conocimiento del área de trabajo", "Identificación y uso de herramientas: máquina, trimmer, shaver y tijeras", "Uso correcto de peines guía"] },
+            { nombre: "Práctica", items: ["Práctica con globos y cabezote de unicel"] },
           ],
         },
         {
           numero: 2,
-          titulo: "Herramientas y peines guía y práctica con modelo",
+          titulo: "Práctica con modelo: casquete corto",
           secciones: [
-            {
-              nombre: "Contenido",
-              items: [
-                "Identificación y uso de herramientas",
-                "Máquina, trimmer, shaver y tijeras",
-                "Uso correcto de peines guía",
-                "Práctica con modelo real",
-              ],
-            },
+            { nombre: "Contenido", items: ["Casquete corto", "Técnicas básicas con máquina", "Líneas guía y uso correcto de muñeca", "Peinado y particiones", "Práctica con modelo real"] },
           ],
         },
         {
           numero: 3,
-          titulo: "Técnicas básicas con máquina",
+          titulo: "Práctica con modelo: casquete regular",
           secciones: [
-            {
-              nombre: "Contenido",
-              items: ["Técnicas básicas con máquina", "Líneas guía", "Uso correcto de muñeca", "Peinado y particiones", "Práctica con modelo real"],
-            },
+            { nombre: "Contenido", items: ["Casquete regular", "Técnicas de conexión", "Técnicas básicas con tijera: corte recto, manejo de dedos y control de tensión", "Práctica con modelo real"] },
           ],
         },
         {
           numero: 4,
-          titulo: "Técnicas básicas con tijera",
+          titulo: "Práctica con modelo: corte escolar",
           secciones: [
-            {
-              nombre: "Contenido",
-              items: ["Técnicas básicas con tijera", "Práctica de corte recto en modelo real", "Manejo de dedos", "Control de tensión del cabello"],
-            },
+            { nombre: "Contenido", items: ["Corte escolar", "Estructura y simetría", "Acabado con tijera", "Práctica con modelo real"] },
           ],
         },
         {
           numero: 5,
-          titulo: "Práctica de corte clásico tradicional",
-          secciones: [{ nombre: "Contenido", items: ["Corte clásico tradicional", "Estructura y simetría"] }],
+          titulo: "Práctica con modelo: corte militar",
+          secciones: [
+            { nombre: "Contenido", items: ["Corte militar", "Variantes Crew Cut y Buzz Cut", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 6,
-          titulo: "Práctica en modelo de casquete",
-          secciones: [{ nombre: "Contenido", items: ["Práctica de casquete corto y regular"] }],
+          titulo: "Práctica con modelo: light fade",
+          secciones: [
+            { nombre: "Contenido", items: ["Introducción al fade", "Light fade (desvanecido suave)", "Técnicas de transición", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 7,
-          titulo: "Práctica en modelo de casquete",
-          secciones: [{ nombre: "Contenido", items: ["Casquete medio y alto", "Técnicas de conexión"] }],
+          titulo: "Práctica con modelo: mid fade",
+          secciones: [
+            { nombre: "Contenido", items: ["Mid fade", "Técnicas de transición", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 8,
-          titulo: "Corte militar, Crew Cut y Buzz Cut",
-          secciones: [{ nombre: "Contenido", items: ["Corte militar", "Crew Cut", "Buzz Cut"] }],
+          titulo: "Práctica con modelo: high fade",
+          secciones: [
+            { nombre: "Contenido", items: ["High fade", "Manejo de sombras", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 9,
-          titulo: "Introducción al fade y Low Fade",
-          secciones: [{ nombre: "Contenido", items: ["Introducción al fade", "Fade bajo (Low Fade)"] }],
+          titulo: "Práctica con modelo: low fade",
+          secciones: [
+            { nombre: "Contenido", items: ["Low fade", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 10,
-          titulo: "Mid Fade y técnicas de transición",
-          secciones: [{ nombre: "Contenido", items: ["Mid Fade", "Técnicas de transición"] }],
+          titulo: "Práctica con modelo: taper fade",
+          secciones: [
+            { nombre: "Contenido", items: ["Taper fade", "Perfilado de nuca y patillas", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 11,
-          titulo: "High Fade y manejo de sombras",
-          secciones: [{ nombre: "Contenido", items: ["High Fade", "Manejo de sombras"] }],
+          titulo: "Práctica con modelo: mullet",
+          secciones: [
+            { nombre: "Contenido", items: ["Mullet moderno", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 12,
-          titulo: "Taper Fade y perfilado de nuca y patillas",
-          secciones: [{ nombre: "Contenido", items: ["Taper Fade", "Perfilado de nuca y patillas"] }],
+          titulo: "Práctica con modelo: burst fade",
+          secciones: [
+            { nombre: "Contenido", items: ["Burst fade", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 13,
-          titulo: "Comb Over y Side Part moderno",
-          secciones: [{ nombre: "Contenido", items: ["Comb Over", "Side Part moderno"] }],
+          titulo: "Práctica con modelo: french crop",
+          secciones: [
+            { nombre: "Contenido", items: ["French crop", "Crop top", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 14,
-          titulo: "Crop Top y French Crop",
-          secciones: [{ nombre: "Contenido", items: ["Crop Top", "French Crop"] }],
+          titulo: "Práctica con modelo: side part",
+          secciones: [
+            { nombre: "Contenido", items: ["Side part moderno", "Comb over", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 15,
-          titulo: "Mullet moderno y Burst Fade",
-          secciones: [{ nombre: "Contenido", items: ["Mullet moderno", "Burst Fade"] }],
+          titulo: "Práctica con modelo: pompadour",
+          secciones: [
+            { nombre: "Contenido", items: ["Pompadour", "Slick back y texturizado moderno", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 16,
-          titulo: "Pompadour, Slick Back y texturizado moderno",
-          secciones: [{ nombre: "Contenido", items: ["Pompadour", "Slick Back", "Texturizado moderno"] }],
+          titulo: "Anatomía de barba y diseño según el rostro",
+          secciones: [
+            { nombre: "Contenido", items: ["Anatomía de barba", "Diseño de barba según el tipo de rostro"] },
+          ],
         },
         {
           numero: 17,
-          titulo: "Anatomía y diseño de barba",
-          secciones: [{ nombre: "Contenido", items: ["Anatomía de barba", "Diseño según rostro"] }],
+          titulo: "Práctica con modelo: ritual de barba y bigote con toalla",
+          secciones: [
+            { nombre: "Contenido", items: ["Perfilado de barba y bigote", "Uso de navaja", "Toalla caliente", "Aceites y bálsamos", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 18,
-          titulo: "Perfilado de barba con navaja y toalla caliente",
-          secciones: [{ nombre: "Contenido", items: ["Perfilado de barba", "Uso de navaja", "Toalla caliente"] }],
+          titulo: "Práctica con modelo: ritual de barba y bigote con vaporizador",
+          secciones: [
+            { nombre: "Contenido", items: ["Ritual de barba profesional", "Vaporización", "Masaje facial relajante", "Aceites y bálsamos", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 19,
-          titulo: "Ritual profesional de barba",
-          secciones: [{ nombre: "Contenido", items: ["Ritual de barba profesional", "Vaporización", "Masaje facial relajante", "Aceites y bálsamos"] }],
+          titulo: "Práctica con modelo: delineado de ceja y limpieza facial",
+          secciones: [
+            { nombre: "Contenido", items: ["Delineado de ceja masculina", "Limpieza facial masculina", "Facial básico para barbería", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 20,
-          titulo: "Ceja masculina y facial básico",
-          secciones: [{ nombre: "Contenido", items: ["Perfilado de ceja masculina", "Limpieza facial masculina", "Facial básico para barbería"] }],
+          titulo: "Introducción a grecas",
+          secciones: [
+            { nombre: "Contenido", items: ["Introducción a grecas", "Manejo de trimmer para diseño"] },
+          ],
         },
         {
           numero: 21,
-          titulo: "Introducción a grecas",
-          secciones: [{ nombre: "Contenido", items: ["Introducción a grecas", "Manejo de trimmer para diseño"] }],
+          titulo: "Práctica con modelo: corte y grecas (líneas básicas)",
+          secciones: [
+            { nombre: "Contenido", items: ["Corte completo", "Líneas básicas", "Diseños geométricos", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 22,
-          titulo: "Líneas básicas y diseños geométricos",
-          secciones: [{ nombre: "Contenido", items: ["Líneas básicas", "Diseños geométricos"] }],
+          titulo: "Práctica con modelo: corte y grecas avanzadas",
+          secciones: [
+            { nombre: "Contenido", items: ["Corte completo", "Grecas avanzadas", "Diseños personalizados", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 23,
-          titulo: "Grecas avanzadas y diseños personalizados",
-          secciones: [{ nombre: "Contenido", items: ["Grecas avanzadas", "Diseños personalizados"] }],
+          titulo: "Práctica con modelo: corte, greca y pigmento",
+          secciones: [
+            { nombre: "Contenido", items: ["Corte completo y greca", "Aplicación de pigmento en el diseño", "Cuidados e higiene al usar pigmento", "Práctica con modelo real"] },
+          ],
         },
         {
           numero: 24,
-          titulo: "Evaluación final integral",
-          secciones: [{ nombre: "Evaluación final completa", items: ["Corte", "Desvanecido", "Barba", "Diseño", "Presentación profesional"] }],
+          titulo: "Práctica con modelo: evaluación final",
+          secciones: [
+            { nombre: "Evaluación final completa", items: ["Corte", "Desvanecido", "Barba", "Diseño", "Presentación profesional"] },
+          ],
         },
       ],
     },
