@@ -44,6 +44,15 @@
     { field: "mensualidad5", label: "Mensualidad 5", shortLabel: "Men5", sessionIndex: 15, amountField: "mensualidad5Amount", amountType: "monthly" },
     { field: "mensualidad6", label: "Mensualidad 6", shortLabel: "Men6", sessionIndex: 19, amountField: "mensualidad6Amount", amountType: "monthly", onlySixthMonth: true }
   ];
+  // Monto esperado de certificado (CEO, 12/dic/2026): el registro de pagos no
+  // guarda cuánto cuesta C1/C2, así que el portal no mostraba monto. Se usa la
+  // misma tarifa que Pagos en el sistema interno (CERTIFICATE_PAYMENT_EXPECTED_AMOUNTS
+  // en app.js): C1 $1,500 y C2 $1,200. Si algún día se guarda un monto propio de
+  // la alumna (certificate_p1_amount / certificate_p2_amount), ese manda.
+  var CERTIFICATE_EXPECTED_AMOUNTS = {
+    certificadoP1: "1500",
+    certificadoP2: "1200"
+  };
   // Moratorio automático por atraso de pago (misma regla de negocio que
   // app.js/Pagos): $100 por cada día de atraso, con un margen hasta el
   // mediodía (hora Ciudad de México) del día de vencimiento. Ver
@@ -2541,6 +2550,9 @@
     }
     if (rule && rule.amountType === "monthly") {
       return text((plan && plan.mensualidadPactada) || (student && student.mensualidad) || (student && student.colegiatura));
+    }
+    if (rule && rule.amountType === "certificate" && Object.prototype.hasOwnProperty.call(CERTIFICATE_EXPECTED_AMOUNTS, rule.field)) {
+      return CERTIFICATE_EXPECTED_AMOUNTS[rule.field];
     }
     return "";
   }
