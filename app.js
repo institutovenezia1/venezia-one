@@ -8402,6 +8402,22 @@ async function deleteLinkedPaymentFinanceRecords(paymentId, options = {}) {
   };
 }
 
+function paymentHasConceptFinanceRecords(paymentRecord, paymentIdAliases = [], records = financeRecords) {
+  const paymentIds = new Set(
+    [__veneziaGet(paymentRecord, "id"), ...paymentIdAliases]
+      .map((value) => String(value || "").trim())
+      .filter(Boolean)
+  );
+  if (paymentIds.size === 0) {
+    return false;
+  }
+  return records.some(
+    (record) =>
+      paymentIds.has(String(__veneziaGet(record, "relatedPaymentId") || "").trim()) &&
+      isPaymentConceptFinanceRecord(record)
+  );
+}
+
 async function syncPaymentFinanceRecord(paymentRecord, { student: providedStudent = null, paymentIdAliases = [] } = {}) {
   const linkedRecords = getLinkedPaymentFinanceRecords(
     __veneziaGet(paymentRecord, "id"),
@@ -8412,6 +8428,18 @@ async function syncPaymentFinanceRecord(paymentRecord, { student: providedStuden
   const canonicalRecord = linkedRecords[0] || null;
   const student = providedStudent || getStudentById(__veneziaGet(paymentRecord, "studentId"));
   const isEligible = isPaymentEligibleForFinanceRecord(paymentRecord, student);
+
+  // CEO, 13/dic/2026: si el pago ya registra cada concepto por separado en
+  // Finanzas (referencia "student_payments:<id>:<concepto>"), NO se crea ni se
+  // reescribe el ingreso general viejo del pago. Antes se reescribía con el
+  // último cobro y ese mismo ingreso quedaba contado dos veces.
+  if (isEligible && paymentHasConceptFinanceRecords(paymentRecord, paymentIdAliases)) {
+    return {
+      synced: true,
+      skipped: true,
+      record: canonicalRecord,
+    };
+  }
 
   if (!isEligible) {
     if (linkedRecords.length === 0) {
@@ -15298,12 +15326,17 @@ function buildIncompletePaymentReviewEntry(record, studentsById) {
   const method = String(__veneziaGet(record, "metodoPago") || "").trim();
   const paymentRealDate = getStoredPaymentRealDate(record);
   const linkedFinanceRecords = getLinkedPaymentFinanceRecords(record.id);
-  const legacyLinkedFinanceRecords = getLinkedPaymentFinanceRecords(
-    record.id,
-    financeRecords,
-    [],
-    { includeConceptRecords: false }
-  );
+  // CEO, 13/dic/2026: el ingreso general viejo solo se compara cuando el pago
+  // todavía no tiene ingresos por concepto. Si ya los tiene, cada cobro vive en
+  // su propio ingreso y el viejo ya no representa el último pago.
+  const legacyLinkedFinanceRecords = paymentHasConceptFinanceRecords(record)
+    ? []
+    : getLinkedPaymentFinanceRecords(
+      record.id,
+      financeRecords,
+      [],
+      { includeConceptRecords: false }
+    );
   const concept = getPaymentReviewRecordConcept(record);
   const paidConcepts = getPaidPaymentConcepts(record);
   const expectedCategory = getPaymentFinanceCategoryFromConcept(concept) || getPaymentFinanceCategory(record);
