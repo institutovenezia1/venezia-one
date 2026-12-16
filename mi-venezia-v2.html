@@ -83,16 +83,16 @@
           <span class="mv2-hero-status is-active" id="heroStatus">Estado: Activa</span>
         </section>
 
-        <!-- Pantalla de entrada: recordatorio de pago, bono y menú. Se esconde al abrir una sección. -->
+        <!-- Pantalla de entrada. Orden fijo (CEO, 16/dic/2026): bienvenida (tarjeta de arriba), menú, alertas de información (solo si hay) y bono. Se esconde al abrir una sección. -->
         <section class="mv2-home" id="homeView">
-          <section class="mv2-payment-reminder-slot" id="paymentReminder" aria-live="polite" hidden></section>
-          <section class="mv2-referral-slot" id="referralCard" aria-live="polite" hidden></section>
           <nav class="mv2-home-menu" id="tabsNav" aria-label="Secciones de Mi Venezia">
             <button class="mv2-menu-btn" type="button" data-tab="pagos"><strong>Pagos</strong><span>Calendario de pagos</span></button>
             <button class="mv2-menu-btn" type="button" data-tab="asistencias"><strong>Clases</strong><span>Línea de tiempo</span></button>
             <button class="mv2-menu-btn" type="button" data-tab="documentos"><strong>Documentos</strong><span>Tu expediente</span></button>
             <button class="mv2-menu-btn" type="button" data-tab="material"><strong>Lista de material</strong><span>Higiene y uso personal</span></button>
           </nav>
+          <section class="mv2-payment-reminder-slot" id="paymentReminder" aria-live="polite" hidden></section>
+          <section class="mv2-referral-slot" id="referralCard" aria-live="polite" hidden></section>
         </section>
 
         <main class="mv2-panels" id="panelsView" hidden>
