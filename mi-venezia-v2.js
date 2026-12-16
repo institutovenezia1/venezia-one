@@ -1995,6 +1995,7 @@
     var lateFee;
     var overdueFields = {};
     var upcoming = [];
+    var vacation;
     var today;
     var days;
     var index;
@@ -2009,9 +2010,14 @@
       overdueFields[lateFee.overdueConcepts[index].field] = true;
     }
     today = getCurrentMexicoDateTimeParts().dateValue;
+    vacation = getVacationPaymentNoticeState(student, entries, overdueFields, today);
     for (index = 0; index < entries.length; index += 1) {
       entry = entries[index];
       if (overdueFields[entry.field] || !entry.estimatedDate) {
+        continue;
+      }
+      // Si ya sale en el aviso de vacaciones, no se repite como recordatorio.
+      if (vacation && vacation.fields[entry.field]) {
         continue;
       }
       if (entry.status !== "Pendiente" && entry.status !== "Parcial") {
@@ -2029,10 +2035,10 @@
     upcoming.sort(function (left, right) {
       return left.days - right.days;
     });
-    if (!lateFee.hasLateFee && !upcoming.length) {
+    if (!lateFee.hasLateFee && !upcoming.length && !vacation) {
       return null;
     }
-    return { lateFee: lateFee, upcoming: upcoming };
+    return { lateFee: lateFee, upcoming: upcoming, vacation: vacation };
   }
 
   function describeDaysLeft(days) {
@@ -2060,6 +2066,130 @@
     );
   }
 
+  // ---------- Aviso de pagos en vacaciones (CEO, 16/dic/2026) ----------
+  // No hay clases en vacaciones, pero las fechas de pago se mantienen. A la
+  // alumna activa que tiene un pago pendiente (mensualidad o certificado) con
+  // fecha dentro de las vacaciones se le muestra un aviso para que lo cubra en
+  // su última clase antes de vacaciones. Se ve desde ya y hasta el último día
+  // de vacaciones; cuando el pago queda registrado, el aviso desaparece.
+  // Para cambiar fechas o textos, edita solo VACATION_PAYMENT_NOTICE.
+  var VACATION_PAYMENT_NOTICE = {
+    start: "2026-12-22",
+    end: "2027-01-03",
+    periodText: "del 22 de diciembre al 3 de enero",
+    tag: "Aviso de vacaciones",
+    titleBefore: "¡Ya casi son vacaciones! Te toca un pago en esos días",
+    titleDuring: "Estamos de vacaciones, pero tu pago sigue en pie",
+    // Antes de vacaciones y todavía con clase por delante.
+    introWithClass: "No habrá clases {periodo}, pero tu fecha de pago se mantiene. Para que no se te junte con el regreso ni te genere moratorio, cúbrelo en tu última clase antes de vacaciones.",
+    // Antes de vacaciones, pero ya pasó su última clase.
+    introNoClass: "No habrá clases {periodo}, pero tu fecha de pago se mantiene. Para que no te genere moratorio, cúbrelo en Dirección antes de tu fecha de pago.",
+    // Ya en vacaciones.
+    introDuring: "No hay clases {periodo}, pero tu fecha de pago se mantiene. Para que no te genere moratorio, cúbrelo en Dirección antes de tu fecha de pago.",
+    lastClassText: "Tu última clase antes de vacaciones: {fecha}.",
+    closing: "Puedes pagarlo en Dirección. ¡Gracias por tu compromiso, nos vemos de regreso!"
+  };
+  var VACATION_WEEKDAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+  function getLastClassDateBefore(student, dateKey) {
+    var sessions = getStudentAttendanceReferenceSessions(student);
+    // El grupo de Martes y Miércoles va los dos días: cada semana se cuenta por
+    // el martes, así que su última clase real de la semana es el miércoles.
+    var twoDayGroup = normalizeAttendanceDayLabel(getStudentClassDayLabel(student)) === "Martes y Miércoles";
+    var last = "";
+    var index;
+    var candidate;
+    for (index = 0; index < sessions.length; index += 1) {
+      if (!sessions[index] || !sessions[index].date) {
+        continue;
+      }
+      candidate = sessions[index].date;
+      if (twoDayGroup && addDaysToDateKey(candidate, 1) < dateKey) {
+        candidate = addDaysToDateKey(candidate, 1);
+      }
+      if (candidate < dateKey && candidate > last) {
+        last = candidate;
+      }
+    }
+    return last;
+  }
+
+  function formatDateWithWeekday(dateKey) {
+    var date = parseLocalDateKey(dateKey);
+    if (!date) {
+      return formatDate(dateKey);
+    }
+    return VACATION_WEEKDAY_NAMES[date.getDay()] + " " + formatDate(dateKey);
+  }
+
+  function getVacationPaymentNoticeState(student, entries, overdueFields, today) {
+    var config = VACATION_PAYMENT_NOTICE;
+    var items = [];
+    var fields = {};
+    var index;
+    var entry;
+    var lastClass;
+    if (!config || !config.start || !config.end || !today || today > config.end) {
+      return null;
+    }
+    for (index = 0; index < (entries || []).length; index += 1) {
+      entry = entries[index];
+      if (!entry || !entry.estimatedDate || (overdueFields && overdueFields[entry.field])) {
+        continue;
+      }
+      if (entry.status !== "Pendiente" && entry.status !== "Parcial") {
+        continue;
+      }
+      if (entry.estimatedDate < config.start || entry.estimatedDate > config.end) {
+        continue;
+      }
+      items.push(entry);
+      fields[entry.field] = true;
+    }
+    if (!items.length) {
+      return null;
+    }
+    items.sort(function (left, right) {
+      return String(left.estimatedDate).localeCompare(String(right.estimatedDate));
+    });
+    lastClass = getLastClassDateBefore(student, config.start);
+    return {
+      items: items,
+      fields: fields,
+      // Solo se muestra la última clase si todavía no pasa.
+      lastClassDate: lastClass && lastClass >= today ? lastClass : "",
+      duringVacation: today >= config.start
+    };
+  }
+
+  function renderVacationPaymentNotice(vacation) {
+    var config = VACATION_PAYMENT_NOTICE;
+    var intro = (vacation.duringVacation ? config.introDuring : (vacation.lastClassDate ? config.introWithClass : config.introNoClass)).replace("{periodo}", config.periodText);
+    var html =
+      '<article class="mv2-payment-reminder is-upcoming is-vacation" role="status">' +
+      '<span class="mv2-payment-reminder-tag">' + escapeHtml(config.tag) + '</span>' +
+      '<h2>' + escapeHtml(vacation.duringVacation ? config.titleDuring : config.titleBefore) + '</h2>' +
+      '<p>' + escapeHtml(intro) + '</p>' +
+      '<ul>';
+    var index;
+    var entry;
+    for (index = 0; index < vacation.items.length; index += 1) {
+      entry = vacation.items[index];
+      html +=
+        '<li>' +
+        '<strong>' + escapeHtml(entry.label) + (entry.status === "Parcial" ? " (pago incompleto)" : "") + '</strong>' +
+        '<span>' + escapeHtml("Fecha de pago: " + formatDate(entry.estimatedDate)) + '</span>' +
+        (entry.amount && entry.amount !== "-" ? '<span>' + escapeHtml("Monto: " + entry.amount) + '</span>' : '') +
+        '</li>';
+    }
+    html += '</ul>';
+    if (vacation.lastClassDate && !vacation.duringVacation) {
+      html += '<p>' + escapeHtml(config.lastClassText.replace("{fecha}", formatDateWithWeekday(vacation.lastClassDate))) + '</p>';
+    }
+    html += '<p>' + escapeHtml(config.closing) + '</p></article>';
+    return html;
+  }
+
   function renderPaymentReminder(student, details, statusInfo) {
     var container = byId("paymentReminder");
     var reminder;
@@ -2076,12 +2206,13 @@
       container.innerHTML = "";
       return;
     }
+    html = "";
     if (reminder.lateFee.hasLateFee) {
       overdue = reminder.lateFee.overdueConcepts.slice().sort(function (left, right) {
         return String(left.dueDate).localeCompare(String(right.dueDate));
       });
       earliest = overdue[0];
-      html =
+      html +=
         '<article class="mv2-payment-reminder is-overdue" role="alert">' +
         '<span class="mv2-payment-reminder-tag">Pago vencido</span>' +
         '<h2>' + escapeHtml((overdue.length === 1 ? "Tienes un pago vencido" : "Tienes " + overdue.length + " pagos vencidos") + " desde el " + formatDate(earliest.dueDate)) + '</h2>' +
@@ -2102,9 +2233,9 @@
         html += '</ul>';
       }
       html += '</article>';
-    } else {
+    } else if (reminder.upcoming.length) {
       earliest = reminder.upcoming[0];
-      html =
+      html +=
         '<article class="mv2-payment-reminder is-upcoming" role="status">' +
         '<span class="mv2-payment-reminder-tag">Recordatorio de pago</span>' +
         '<h2>' + escapeHtml("Tu " + earliest.entry.label + (earliest.days < 0 ? " está incompleto" : " vence el " + formatDate(earliest.entry.estimatedDate))) + '</h2>' +
@@ -2116,6 +2247,11 @@
         '</ul>' +
         '<p>Cúbrelo antes de que termine tu clase del día de pago para evitar el moratorio de ' + LATE_FEE_RULE_TEXT + '.</p>' +
         '</article>';
+    }
+    // Aviso de vacaciones (CEO, 16/dic/2026): va después de un pago vencido o
+    // próximo, que es más urgente.
+    if (reminder.vacation) {
+      html += renderVacationPaymentNotice(reminder.vacation);
     }
     container.hidden = false;
     container.innerHTML = html;
