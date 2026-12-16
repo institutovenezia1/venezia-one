@@ -2084,7 +2084,7 @@
     introBefore: "No habrá clases {periodo}, pero tu fecha de pago se mantiene en la clase que te toca ver. Cúbrelo cuando veas la clase en la que te toca tu pago.",
     introDuring: "No hay clases {periodo}, pero tu fecha de pago se mantiene en la clase que te toca ver. Cúbrelo cuando veas la clase en la que te toca tu pago.",
     // {clase} = "tu Clase 10" / "tu clase de la Semana 8"; {fecha} = dd/mm/aaaa.
-    pendingClassText: "Te toca en {clase}, programada para el {fecha}. Si la adelantas, cúbrelo el mismo día que la veas.",
+    pendingClassText: "Te toca en {clase}, programada para el {fecha}. Lo tienes que cubrir el mismo día que la veas. En caso de no cubrirlo, te generará moratorios.",
     seenClassText: "Ya viste {clase} el {fecha}, así que este pago ya te toca. Cúbrelo lo antes posible.",
     closing: "Puedes pagarlo en Dirección. ¡Gracias por tu compromiso, nos vemos de regreso!"
   };
