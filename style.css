@@ -5580,10 +5580,52 @@ td select {
 }
 
 .teacher-portal-grupo-alumna-clase {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
   color: #8c6a21;
   font-size: 0.8rem;
   text-align: right;
-  white-space: nowrap;
+}
+
+.teacher-portal-grupo-alumna-proxima {
+  color: #2b2418;
+  font-size: 0.84rem;
+}
+
+.teacher-portal-grupo-alumna-proxima strong {
+  color: #8c6a21;
+}
+
+.teacher-portal-grupo-alumna-etiqueta {
+  font-weight: 600;
+}
+
+.teacher-portal-grupo-alumna-fecha {
+  color: #8c6a21;
+  font-weight: 600;
+}
+
+.teacher-portal-grupo-alumna-hoy {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: #12875f;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.teacher-portal-grupo-alumna-ultima {
+  color: #8a8478;
+  font-size: 0.74rem;
+}
+
+.teacher-portal-grupo-alumna-alerta {
+  color: #b2473b;
+  font-size: 0.74rem;
+  font-weight: 600;
 }
 
 @media (max-width: 860px) {
@@ -5597,6 +5639,7 @@ td select {
   }
 
   .teacher-portal-grupo-alumna-clase {
+    align-items: flex-start;
     text-align: left;
   }
 

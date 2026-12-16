@@ -19937,6 +19937,7 @@ function getTeacherPortalGrupos(profile) {
   });
 
   const groups = new Map();
+  const today = getCurrentMexicoDateValue();
   alumnasActivas.forEach((student) => {
     const diaClases = __veneziaGet(student, "diaClases") || "Día por confirmar";
     const horario = __veneziaGet(student, "horario") || "Horario por confirmar";
@@ -19945,21 +19946,12 @@ function getTeacherPortalGrupos(profile) {
       groups.set(key, { label: `${diaClases} · ${horario}`, diaClases, horario, alumnas: [] });
     }
 
-    const attendanceHistory = attendanceRecords
-      .filter((record) => record.studentId === student.id)
-      .sort((a, b) => a.fecha.localeCompare(b.fecha));
     const attendanceCalendar = getStudentAttendanceCalendar(student);
-    const overview = getMiVeneziaAttendanceOverview(student, attendanceHistory, attendanceCalendar);
-    const claseActual =
-      __veneziaGet(overview.latestRegistered, "classLabel") ||
-      __veneziaGet(overview.nextClass, "classLabel") ||
-      "Sin información disponible por ahora.";
+    const avance = getTeacherPortalAlumnaAvance(attendanceCalendar, today);
 
     groups.get(key).alumnas.push({
       nombre: student.nombre || "-",
-      claseActual,
-      totalClases: overview.totalClases,
-      clasesTomadas: overview.clasesTomadas,
+      ...avance,
     });
   });
 
@@ -19969,6 +19961,109 @@ function getTeacherPortalGrupos(profile) {
       alumnas: group.alumnas.sort((a, b) => a.nombre.localeCompare(b.nombre, "es")),
     }))
     .sort(compareTeacherPortalGrupos);
+}
+
+// Avance de cada alumna en "Mis grupos" (CEO, 16/dic/2026, opción 2): en vez de
+// una sola "clase actual" sin fecha (no se sabía si ya la vio o le toca), se
+// muestra la PRÓXIMA clase con su fecha y, abajo, la ÚLTIMA clase que vio.
+// Todo sale del calendario de Asistencias de la alumna (mismas fechas y mismos
+// números que ve Dirección en Asistencias), comparado contra la fecha de hoy en
+// México:
+// - Próxima: la primera clase con fecha posterior a hoy, o la de hoy si todavía
+//   no tiene asistencia registrada.
+// - Última vista: la última clase con fecha de hoy o anterior marcada como
+//   Asistencia o Recuperación. Una asistencia capturada con fecha futura NO
+//   cuenta como vista (por eso antes salía "Clase 10" de un sábado que no ha
+//   llegado).
+// - Faltas sin recuperar y clases pasadas sin asistencia capturada se listan
+//   aparte para que el docente sepa qué le falta a la alumna. El número de clase
+//   no se recorre: cada clase conserva la fecha que le da Asistencias.
+const TEACHER_PORTAL_SEEN_STATES = ["Asistencia", "Recuperación"];
+
+function formatTeacherPortalClassDate(dateValue, today) {
+  const date = parseLocalDateKey(normalizeLocalDateKey(dateValue));
+  if (!date) {
+    return dateValue || "";
+  }
+  const sameYear = String(dateValue).slice(0, 4) === String(today || "").slice(0, 4);
+  try {
+    const label = date.toLocaleDateString("es-MX", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      ...(sameYear ? {} : { year: "numeric" }),
+    });
+    return capitalizeFirstLetter(label.replace(/,/g, ""));
+  } catch (error) {
+    return dateValue;
+  }
+}
+
+function getTeacherPortalAlumnaAvance(attendanceCalendar, today) {
+  const calendar = Array.isArray(attendanceCalendar) ? attendanceCalendar : [];
+  const isSeen = (entry) => Boolean(entry.record) && TEACHER_PORTAL_SEEN_STATES.includes(entry.record.estado);
+  const proximaEntry =
+    calendar.find((entry) => entry.date > today || (entry.date === today && !isSeen(entry))) || null;
+  const vistas = calendar.filter((entry) => entry.date <= today && isSeen(entry));
+  const ultimaEntry = vistas.slice(-1)[0] || null;
+  const pasadas = calendar.filter((entry) => entry.date < today);
+  const faltas = pasadas.filter((entry) => entry.record && entry.record.estado === "Falta");
+  const sinRegistro = pasadas.filter((entry) => !entry.record);
+  const describe = (entry) => ({
+    clase: entry.classLabel,
+    fecha: entry.date,
+    fechaLabel: formatTeacherPortalClassDate(entry.date, today),
+    esHoy: entry.date === today,
+  });
+
+  return {
+    totalClases: calendar.length,
+    clasesVistas: vistas.length,
+    proxima: proximaEntry ? describe(proximaEntry) : null,
+    ultima: ultimaEntry ? describe(ultimaEntry) : null,
+    faltas: faltas.map((entry) => entry.classLabel),
+    sinRegistro: sinRegistro.map((entry) => entry.classLabel),
+    yaInicio: calendar.length > 0 && calendar[0].date <= today,
+    sinCalendario: calendar.length === 0,
+  };
+}
+
+function renderTeacherPortalAlumnaAvance(alumna) {
+  if (alumna.sinCalendario) {
+    return `<span class="teacher-portal-grupo-alumna-proxima">Sin fecha de inicio registrada</span>`;
+  }
+
+  const proxima = alumna.proxima
+    ? `
+      <span class="teacher-portal-grupo-alumna-proxima">
+        <span class="teacher-portal-grupo-alumna-etiqueta">Próxima:</span>
+        <strong>${escapeHtml(alumna.proxima.clase)}</strong>${alumna.proxima.esHoy ? ` <span class="teacher-portal-grupo-alumna-hoy">Hoy</span>` : ""}
+      </span>
+      <span class="teacher-portal-grupo-alumna-fecha">${escapeHtml(alumna.proxima.fechaLabel)}</span>`
+    : `<span class="teacher-portal-grupo-alumna-proxima">Ya completó sus ${alumna.totalClases} clases</span>`;
+
+  let ultima = "";
+  if (alumna.ultima) {
+    ultima = `<span class="teacher-portal-grupo-alumna-ultima">Última vista: ${escapeHtml(alumna.ultima.clase)} · ${escapeHtml(
+      alumna.ultima.fechaLabel
+    )}</span>`;
+  } else if (alumna.yaInicio) {
+    ultima = `<span class="teacher-portal-grupo-alumna-ultima">Última vista: sin asistencias registradas</span>`;
+  } else {
+    ultima = `<span class="teacher-portal-grupo-alumna-ultima">Todavía no empieza su curso</span>`;
+  }
+
+  // Listas cortas: hasta 3 clases y luego "y N más", para que no se alargue la tarjeta.
+  const listLabels = (labels) =>
+    labels.length > 3 ? `${labels.slice(0, 3).join(", ")} y ${labels.length - 3} más` : labels.join(", ");
+  const faltas = alumna.faltas.length
+    ? `<span class="teacher-portal-grupo-alumna-alerta">Faltó a: ${escapeHtml(listLabels(alumna.faltas))}</span>`
+    : "";
+  const sinRegistro = alumna.sinRegistro.length
+    ? `<span class="teacher-portal-grupo-alumna-ultima">Sin asistencia capturada: ${escapeHtml(listLabels(alumna.sinRegistro))}</span>`
+    : "";
+
+  return `${proxima}${ultima}${faltas}${sinRegistro}`;
 }
 
 // Orden de "Mis grupos" (CEO, 11/nov/2026): por día de la semana empezando en
@@ -20076,7 +20171,7 @@ function renderTeacherPortalGruposView(profile) {
                 (alumna) => `
                   <li>
                     <span class="teacher-portal-grupo-alumna-nombre">${escapeHtml(alumna.nombre)}</span>
-                    <span class="teacher-portal-grupo-alumna-clase">${escapeHtml(alumna.claseActual)}</span>
+                    <span class="teacher-portal-grupo-alumna-clase">${renderTeacherPortalAlumnaAvance(alumna)}</span>
                   </li>
                 `
               )
