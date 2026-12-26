@@ -287,7 +287,7 @@ const ALTA_COURSE_CATALOG = [
     schedule: ALTA_SCHEDULE_UNAS_PESTANAS,
   },
 ];
-const ALTA_ACCESO_OPTIONS = ["Platinum", "Oro", "Beca Venezia"];
+const ALTA_ACCESO_OPTIONS = ["Platinum", "Oro", "Beca Venezia", "Membresía Venezia Premium"];
 const DATA_RESET_VERSION = "2026-04-07-clean-reset";
 const BALANCE_PAYMENT_CONCEPT_FIELDS = [
   { key: "certificadoP1", label: "Pago C1", movementLabel: "C1" },
